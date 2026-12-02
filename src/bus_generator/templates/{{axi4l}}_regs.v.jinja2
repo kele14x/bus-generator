@@ -72,21 +72,30 @@ module {{ top_name }}_regs (
     // Internal bus and response state
     //--------------------------------------------------------------------------
 
-    reg                     int_valid;
-    reg                     int_write;
-    reg  [  ADDR_WIDTH-1:0] int_addr;
-    wire                    int_issue;
-    wire                    int_idle;
-    wire [TARGET_COUNT-1:0] int_target;
-    reg  [TARGET_COUNT-1:0] int_active_target;
+    {%- for direction in ("wr", "rd") %}
 
-    wire                    int_wr_en;
+    reg                     int_{{ direction }}_valid;
+    reg  [  ADDR_WIDTH-1:0] int_{{ direction }}_addr;
+    wire                    int_{{ direction }}_idle;
+    wire [TARGET_COUNT-1:0] int_{{ direction }}_target;
+    reg  [TARGET_COUNT-1:0] int_{{ direction }}_active_target;
+    wire                    int_{{ direction }}_req;
+    wire                    int_{{ direction }}_en;
+    {%- endfor %}
+
+    wire                    local_wr_en;
+    wire                    local_rd_en;
+    {%- for mem in mems %}
+
+    wire                    {{ mem.name }}_wr_grant;
+    wire                    {{ mem.name }}_rd_grant;
+    {%- endfor %}
+
     reg  [  DATA_WIDTH-1:0] int_wr_data;
     reg  [  STRB_WIDTH-1:0] int_wr_strb;
     wire                    int_wr_ack;
     wire                    int_wr_err;
 
-    wire                    int_rd_en;
     reg  [  DATA_WIDTH-1:0] int_rd_data;
     wire                    int_rd_ack;
     wire                    int_rd_err;
@@ -108,24 +117,26 @@ module {{ top_name }}_regs (
     wire                    r_ack_fire;
     wire                    r_credit;
 
-    // Empty tags do not imply idle: registered ACKs may still await capture.
-    assign int_idle  = (b_wait_ack == 2'd0) && (r_wait_ack == 2'd0);
-    assign int_issue = int_valid && (int_idle || (int_target == int_active_target)) &&
-                       (int_write ? b_credit : r_credit);
-    assign int_wr_en = int_issue && int_write;
-    assign int_rd_en = int_issue && !int_write;
+    // Each response channel stays with its target until all registered ACKs are captured.
+    {%- for direction, channel in (("wr", "b"), ("rd", "r")) %}
+    assign int_{{ direction }}_idle = ({{ channel }}_wait_ack == 2'd0);
+    assign int_{{ direction }}_req  = int_{{ direction }}_valid && {{ channel }}_credit &&
+                         (int_{{ direction }}_idle || (int_{{ direction }}_target == int_{{ direction }}_active_target));
+    assign local_{{ direction }}_en = int_{{ direction }}_req && int_{{ direction }}_target[0];
+    assign int_{{ direction }}_en   = local_{{ direction }}_en{% for mem in mems %} || {{ mem.name }}_{{ direction }}_grant{% endfor %};
 
     always @(posedge s_axi_aclk) begin
         if (!s_axi_aresetn) begin
-            int_active_target <= {{ mems | length + 1 }}'d1;
-        end else if (int_issue && int_idle) begin
-            int_active_target <= int_target;
+            int_{{ direction }}_active_target <= {{ mems | length + 1 }}'d1;
+        end else if (int_{{ direction }}_en && int_{{ direction }}_idle) begin
+            int_{{ direction }}_active_target <= int_{{ direction }}_target;
         end
     end
+    {%- endfor %}
 
 
     //--------------------------------------------------------------------------
-    // Request buffers and arbitration
+    // Request buffers and issue slots
     //--------------------------------------------------------------------------
 
     reg  [             1:0] ar_fifo_count;
@@ -144,20 +155,13 @@ module {{ top_name }}_regs (
     wire                    w_fifo_idx;
     wire                    w_push;
 
-    reg                     arb_read_priority;
-    wire                    arb_ready;
-    wire                    arb_read_eligible;
-    wire                    arb_write_eligible;
-    wire                    arb_grant_read;
-    wire                    arb_grant_write;
+    wire                    ar_pop;
+    wire                    wr_pop;
 
-    assign arb_ready          = !int_valid || int_issue;
-    assign arb_read_eligible  = (ar_fifo_count != 2'd0) && r_credit;
-    assign arb_write_eligible = (aw_fifo_count != 2'd0) && (w_fifo_count != 2'd0) && b_credit;
-    assign arb_grant_read     = arb_ready && arb_read_eligible && (!arb_write_eligible || arb_read_priority);
-    assign arb_grant_write    = arb_ready && arb_write_eligible && (!arb_read_eligible || !arb_read_priority);
+    assign ar_pop = (!int_rd_valid || int_rd_en) && (ar_fifo_count != 2'd0) && r_credit;
+    assign wr_pop = (!int_wr_valid || int_wr_en) && (aw_fifo_count != 2'd0) && (w_fifo_count != 2'd0) && b_credit;
 
-    // Reserve space without exposing same-cycle arbitration or credit recycling on AXI.
+    // Keep AXI ready independent of same-cycle issue and credit recycling.
     assign s_axi_arready = ar_fifo_count != 2'd2;
     assign s_axi_awready = aw_fifo_count != 2'd2;
     assign s_axi_wready  = w_fifo_count != 2'd2;
@@ -168,16 +172,6 @@ module {{ top_name }}_regs (
     assign ar_fifo_idx = ar_fifo_count[0] - 1'b1;
     assign aw_fifo_idx = aw_fifo_count[0] - 1'b1;
     assign w_fifo_idx  = w_fifo_count[0] - 1'b1;
-
-    always @(posedge s_axi_aclk) begin
-        if (!s_axi_aresetn) begin
-            arb_read_priority <= 1'b1;
-        end else if (arb_grant_read) begin
-            arb_read_priority <= 1'b0;
-        end else if (arb_grant_write) begin
-            arb_read_priority <= 1'b1;
-        end
-    end
 
     always @(posedge s_axi_aclk) begin
         if (s_axi_aresetn && ar_push) begin
@@ -198,17 +192,17 @@ module {{ top_name }}_regs (
             aw_fifo_count <= 2'd0;
             w_fifo_count  <= 2'd0;
         end else begin
-            case ({ar_push, arb_grant_read})
+            case ({ar_push, ar_pop})
                 2'b10:   ar_fifo_count <= ar_fifo_count + 2'd1;
                 2'b01:   ar_fifo_count <= ar_fifo_count - 2'd1;
                 default: ar_fifo_count <= ar_fifo_count;
             endcase
-            case ({aw_push, arb_grant_write})
+            case ({aw_push, wr_pop})
                 2'b10:   aw_fifo_count <= aw_fifo_count + 2'd1;
                 2'b01:   aw_fifo_count <= aw_fifo_count - 2'd1;
                 default: aw_fifo_count <= aw_fifo_count;
             endcase
-            case ({w_push, arb_grant_write})
+            case ({w_push, wr_pop})
                 2'b10:   w_fifo_count <= w_fifo_count + 2'd1;
                 2'b01:   w_fifo_count <= w_fifo_count - 2'd1;
                 default: w_fifo_count <= w_fifo_count;
@@ -218,24 +212,27 @@ module {{ top_name }}_regs (
 
     always @(posedge s_axi_aclk) begin
         if (!s_axi_aresetn) begin
-            int_valid   <= 1'b0;
-            int_write   <= 1'b0;
-            int_addr    <= {ADDR_WIDTH{1'b0}};
-            int_wr_data <= {DATA_WIDTH{1'b0}};
-            int_wr_strb <= {STRB_WIDTH{1'b0}};
+            int_rd_valid <= 1'b0;
+            int_wr_valid <= 1'b0;
+            int_rd_addr  <= {ADDR_WIDTH{1'b0}};
+            int_wr_addr  <= {ADDR_WIDTH{1'b0}};
+            int_wr_data  <= {DATA_WIDTH{1'b0}};
+            int_wr_strb  <= {STRB_WIDTH{1'b0}};
         end else begin
-            if (arb_grant_read) begin
-                int_valid   <= 1'b1;
-                int_write   <= 1'b0;
-                int_addr    <= ar_fifo_idx ? ar_addr_fifo[2*ADDR_WIDTH-1:ADDR_WIDTH] : ar_addr_fifo[ADDR_WIDTH-1:0];
-            end else if (arb_grant_write) begin
-                int_valid   <= 1'b1;
-                int_write   <= 1'b1;
-                int_addr    <= aw_fifo_idx ? aw_addr_fifo[2*ADDR_WIDTH-1:ADDR_WIDTH] : aw_addr_fifo[ADDR_WIDTH-1:0];
-                int_wr_data <= w_fifo_idx ? w_data_fifo[2*DATA_WIDTH-1:DATA_WIDTH] : w_data_fifo[DATA_WIDTH-1:0];
-                int_wr_strb <= w_fifo_idx ? w_strb_fifo[2*STRB_WIDTH-1:STRB_WIDTH] : w_strb_fifo[STRB_WIDTH-1:0];
-            end else if (int_issue) begin
-                int_valid <= 1'b0;
+            if (ar_pop) begin
+                int_rd_valid <= 1'b1;
+                int_rd_addr  <= ar_fifo_idx ? ar_addr_fifo[2*ADDR_WIDTH-1:ADDR_WIDTH] : ar_addr_fifo[ADDR_WIDTH-1:0];
+            end else if (int_rd_en) begin
+                int_rd_valid <= 1'b0;
+            end
+
+            if (wr_pop) begin
+                int_wr_valid <= 1'b1;
+                int_wr_addr  <= aw_fifo_idx ? aw_addr_fifo[2*ADDR_WIDTH-1:ADDR_WIDTH] : aw_addr_fifo[ADDR_WIDTH-1:0];
+                int_wr_data  <= w_fifo_idx ? w_data_fifo[2*DATA_WIDTH-1:DATA_WIDTH] : w_data_fifo[DATA_WIDTH-1:0];
+                int_wr_strb  <= w_fifo_idx ? w_strb_fifo[2*STRB_WIDTH-1:STRB_WIDTH] : w_strb_fifo[STRB_WIDTH-1:0];
+            end else if (int_wr_en) begin
+                int_wr_valid <= 1'b0;
             end
         end
     end
@@ -342,44 +339,41 @@ module {{ top_name }}_regs (
 
 
     //--------------------------------------------------------------------------
-    // Address decoder
+    // Read and write address decoders
     //--------------------------------------------------------------------------
-    {%- for field in fields %}
+    {%- for direction, direction_fields, direction_mems in (("wr", writable_fields, writable_mems), ("rd", readable_fields, readable_mems)) %}
+    {%- for field in direction_fields %}
 
-    wire {{ field.name }}_sel;
+    wire {{ field.name }}_{{ direction }}_sel;
 
-    assign {{ field.name }}_sel = (int_addr[{{ addr_width-1 }}:{{ addr_width_lsb }}] == {{ addr_width - addr_width_lsb }}'h{{ '{:x}'.format(field.aligned_address) }});
+    assign {{ field.name }}_{{ direction }}_sel = (int_{{ direction }}_addr[{{ addr_width-1 }}:{{ addr_width_lsb }}] == {{ addr_width - addr_width_lsb }}'h{{ '{:x}'.format(field.aligned_address) }});
     {%- endfor %}
-    {%- for mem in mems %}
+    {%- for mem in direction_mems %}
 
-    wire {{ mem.name }}_sel;
+    wire {{ mem.name }}_{{ direction }}_sel;
 
     {%- if mem.address == 0 %}
 
-    assign {{ mem.name }}_sel = ({1'b0, int_addr} < {{ addr_width + 1 }}'h{{ '{:x}'.format(mem.address + mem.size) }});
+    assign {{ mem.name }}_{{ direction }}_sel = ({1'b0, int_{{ direction }}_addr} < {{ addr_width + 1 }}'h{{ '{:x}'.format(mem.address + mem.size) }});
     {%- else %}
 
-    assign {{ mem.name }}_sel = (({1'b0, int_addr} >= {{ addr_width + 1 }}'h{{ '{:x}'.format(mem.address) }}) && ({1'b0, int_addr} < {{ addr_width + 1 }}'h{{ '{:x}'.format(mem.address + mem.size) }}));
+    assign {{ mem.name }}_{{ direction }}_sel = (({1'b0, int_{{ direction }}_addr} >= {{ addr_width + 1 }}'h{{ '{:x}'.format(mem.address) }}) && ({1'b0, int_{{ direction }}_addr} < {{ addr_width + 1 }}'h{{ '{:x}'.format(mem.address + mem.size) }}));
     {%- endif %}
     {%- endfor %}
-
-    // Targets
-
     {%- for mem in mems %}
 
-    wire {{ mem.name }}_target;
+    wire {{ mem.name }}_{{ direction }}_target;
 
-    assign {{ mem.name }}_target = {{ mem.name }}_sel &&
-        ((int_write && {{ "1'b1" if mem.is_sw_writable else "1'b0" }} && (|int_wr_strb)) ||
-         (!int_write && {{ "1'b1" if mem.is_sw_readable else "1'b0" }}));
+    assign {{ mem.name }}_{{ direction }}_target = {% if mem in direction_mems %}{{ mem.name }}_{{ direction }}_sel{% if direction == "wr" %} && (|int_wr_strb){% endif %}{% else %}1'b0{% endif %};
     {%- endfor %}
 
-    assign int_target = {
+    assign int_{{ direction }}_target = {
         {%- for mem in mems | reverse %}
-        {{ mem.name }}_target,
+        {{ mem.name }}_{{ direction }}_target,
         {%- endfor %}
-        !(1'b0{% for mem in mems %} || {{ mem.name }}_target{% endfor %})
+        !(1'b0{% for mem in mems %} || {{ mem.name }}_{{ direction }}_target{% endfor %})
     };
+    {%- endfor %}
 
 
     //--------------------------------------------------------------------------
@@ -413,7 +407,7 @@ module {{ top_name }}_regs (
             {{ field.name }}_value <= {{ field.width }}'h{{ '{:x}'.format(field.reset) }};
         {%- if field.is_hw_writable %}
             {%- if field.is_sw_writable %}
-        end else if (int_wr_en && {{ field.name }}_sel) begin
+        end else if (local_wr_en && {{ field.name }}_wr_sel) begin
             {{ field.name }}_value <= ({{ field.name }}_in & ~{{ field.name }}_sw_mask) | (int_wr_data[{{ field.bus_msb }}:{{ field.bus_lsb }}] & {{ field.name }}_sw_mask);
             {%- endif %}
         end else begin
@@ -423,7 +417,7 @@ module {{ top_name }}_regs (
             {%- for byte in range(field.bus_lsb // 8, field.bus_msb // 8 + 1) %}
                 {%- set bus_lsb = [field.bus_lsb, byte * 8] | max %}
                 {%- set bus_msb = [field.bus_msb, byte * 8 + 7] | min %}
-            if (int_wr_en && {{ field.name }}_sel && int_wr_strb[{{ byte }}]) begin
+            if (local_wr_en && {{ field.name }}_wr_sel && int_wr_strb[{{ byte }}]) begin
                 {{ field.name }}_value[{{ bus_msb - field.bus_lsb }}:{{ bus_lsb - field.bus_lsb }}] <= int_wr_data[{{ bus_msb }}:{{ bus_lsb }}];
             end
             {%- endfor %}
@@ -460,8 +454,11 @@ module {{ top_name }}_regs (
     {%- for mem in mems %}
 
     // Memory {{ mem.hierarchy }} @'h{{ '{:x}'.format(mem.address) }}
-    {%- if mem.mementries > 1 %}
 
+    wire                  {{ mem.name }}_rd_req;
+    wire                  {{ mem.name }}_wr_req;
+    reg                   {{ mem.name }}_read_priority;
+    {%- if mem.mementries > 1 %}
     wire [ADDR_WIDTH-1:0] {{ mem.name }}_byte_offset;
     {%- endif %}
 
@@ -483,16 +480,29 @@ module {{ top_name }}_regs (
     wire                  {{ mem.name }}_wr_done;
     reg                   {{ mem.name }}_wr_ack;
 
-    {% if mem.mementries == 1 -%}
+    assign {{ mem.name }}_rd_req = int_rd_req && int_rd_target[{{ loop.index }}];
+    assign {{ mem.name }}_wr_req = int_wr_req && int_wr_target[{{ loop.index }}];
+    assign {{ mem.name }}_rd_grant = {{ mem.name }}_rd_req && (!{{ mem.name }}_wr_req || {{ mem.name }}_read_priority);
+    assign {{ mem.name }}_wr_grant = {{ mem.name }}_wr_req && (!{{ mem.name }}_rd_req || !{{ mem.name }}_read_priority);
+
+    {%- if mem.mementries == 1 %}
     assign {{ mem.name }}_addr = 1'b0;
-    {% else -%}
-    assign {{ mem.name }}_byte_offset = int_addr - {{ addr_width }}'h{{ '{:x}'.format(mem.address) }};
+    {%- else %}
+    assign {{ mem.name }}_byte_offset = ({{ mem.name }}_wr_grant ? int_wr_addr : int_rd_addr) - {{ addr_width }}'h{{ '{:x}'.format(mem.address) }};
     assign {{ mem.name }}_addr = {{ mem.name }}_byte_offset[{{ mem.addr_msb }}:{{ mem.addr_lsb }}];
-    {% endif -%}
-    assign {{ mem.name }}_en   = int_issue && int_target[{{ loop.index }}];
-    assign {{ mem.name }}_we   = {{ mem.name }}_en && int_write;
+    {%- endif %}
+    assign {{ mem.name }}_en   = {{ mem.name }}_rd_grant || {{ mem.name }}_wr_grant;
+    assign {{ mem.name }}_we   = {{ mem.name }}_wr_grant;
     assign {{ mem.name }}_din  = int_wr_data[{{ mem.width-1 }}:0];
     assign {{ mem.name }}_be   = {{ mem.name }}_we ? int_wr_strb : {STRB_WIDTH{1'b0}};
+
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn) begin
+            {{ mem.name }}_read_priority <= 1'b1;
+        end else if ({{ mem.name }}_en) begin
+            {{ mem.name }}_read_priority <= {{ mem.name }}_we;
+        end
+    end
 
     assign {{ mem.name }}_tag_fifo_idx = {{ mem.name }}_tag_fifo_count[1:0] - 2'd1;
     assign {{ mem.name }}_tag_empty    = {{ mem.name }}_tag_fifo_count == 3'd0;
@@ -537,12 +547,10 @@ module {{ top_name }}_regs (
     // Local responses
     //--------------------------------------------------------------------------
 
-    wire                  local_wr_en;
     reg                   local_wr_ack;
     reg                   local_wr_err;
     wire                  local_wr_err_next;
 
-    wire                  local_rd_en;
     reg                   local_rd_ack;
     reg                   local_rd_err;
     wire                  local_rd_err_next;
@@ -555,24 +563,18 @@ module {{ top_name }}_regs (
     assign local_rd_data_next = {DATA_WIDTH{1'b0}};
     {%- endif %}
 
-    assign local_wr_en = int_wr_en && int_target[0];
-    assign local_rd_en = int_rd_en && int_target[0];
-
     assign local_wr_err_next = !(1'b0
         {%- for field in writable_fields %}
-        || {{ field.name }}_sel
+        || {{ field.name }}_wr_sel
         {%- endfor %}
         {%- for mem in writable_mems %}
-        || {{ mem.name }}_sel
+        || {{ mem.name }}_wr_sel
         {%- endfor %}
     );
 
     assign local_rd_err_next = !(1'b0
         {%- for field in readable_fields %}
-        || {{ field.name }}_sel
-        {%- endfor %}
-        {%- for mem in readable_mems %}
-        || {{ mem.name }}_sel
+        || {{ field.name }}_rd_sel
         {%- endfor %}
     );
 
@@ -581,7 +583,7 @@ module {{ top_name }}_regs (
     always @(*) begin
         local_rd_data_next = {DATA_WIDTH{1'b0}};
         {%- for field in readable_fields %}
-        if ({{ field.name }}_sel) begin
+        if ({{ field.name }}_rd_sel) begin
             local_rd_data_next[{{ field.bus_msb }}:{{ field.bus_lsb }}] = local_rd_data_next[{{ field.bus_msb }}:{{ field.bus_lsb }}] | {{ field.name }}_value;
         end
         {%- endfor %}

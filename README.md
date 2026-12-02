@@ -28,9 +28,15 @@ By default the AXI4-Lite register block template (`axi4l`) is rendered. Select o
 uv run bus-generator samples/gpio.rdl -o out -t axi4l c_header
 ```
 
+## AXI read and write ordering
+
+Reads and writes can issue independently. If a local CSR read and write issue on the same clock edge, the read returns the pre-edge value and the write updates the selected byte lanes. To guarantee a read sees a completed write, wait for the AXI write response before issuing the read.
+
+Responses stay in order within each AXI channel. A read or write waits before switching targets (local CSRs or an external RAM) until earlier responses on that channel have been captured, even if AXI has not yet accepted those responses. A pending read does not block a write to another target, or vice versa, when the other request is otherwise eligible.
+
 ## External RAM interface contract
 
-Each generated RAM interface uses the following contract on `s_axi_aclk`:
+Each generated RAM port accepts at most one request per cycle. When an eligible read and write both target the same port, that port arbitrates in round-robin order; the losing request stays pending. Each generated RAM interface uses the following contract on `s_axi_aclk`:
 
 1. Each asserted `ram_en` at a rising clock edge represents an accepted request.
 2. Every request, including writes, produces exactly one response.

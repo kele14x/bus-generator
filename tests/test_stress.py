@@ -884,35 +884,34 @@ async def stress_mixed_overlap(dut):
     )
 
 
+RAM_DIRECTIONS = (("r", "rd", "r"), ("w", "wr", "b"))
+
+
 def _monitor_widths(mems, address_width):
     """Export checked internals through wrapper ports, even under Verilator."""
     widths = {
         name: 1
-        for name in [
-            "int_issue",
-            "int_valid",
-            "int_write",
-            "arb_ready",
-            "arb_read_priority",
-            "arb_grant_read",
-            "arb_grant_write",
+        for name in (
+            "ar_pop",
+            "wr_pop",
             "b_credit",
             "r_credit",
-            "int_idle",
-            "int_rd_en",
-            "int_wr_en",
-            "int_rd_ack",
-            "int_wr_ack",
-            "int_rd_err",
-            "int_wr_err",
             "local_rd_ack",
             "local_wr_ack",
             "local_rd_err",
             "local_wr_err",
             "b_fifo_idx",
             "r_fifo_idx",
-        ]
+        )
     }
+    for _, kind, _ in RAM_DIRECTIONS:
+        prefix = f"int_{kind}_"
+        widths.update(
+            {prefix + name: 1 for name in ("valid", "idle", "req", "en", "ack", "err")}
+        )
+        widths[prefix + "addr"] = address_width
+        widths[prefix + "target"] = len(mems) + 1
+        widths[prefix + "active_target"] = len(mems) + 1
     widths.update(
         {
             name: 2
@@ -932,14 +931,11 @@ def _monitor_widths(mems, address_width):
         }
     )
     widths.update(
-        int_addr=address_width,
-        int_wr_data=32,
-        int_wr_strb=4,
-        int_rd_data=32,
-        local_rd_data=32,
+        int_wr_data=DATA_WIDTH,
+        int_wr_strb=STRB_WIDTH,
+        int_rd_data=DATA_WIDTH,
+        local_rd_data=DATA_WIDTH,
         r_data_fifo=2 * DATA_WIDTH,
-        int_target=len(mems) + 1,
-        int_active_target=len(mems) + 1,
     )
     for mem in mems:
         prefix = mem["name"] + "_"
@@ -947,6 +943,11 @@ def _monitor_widths(mems, address_width):
             {
                 prefix + name: 1
                 for name in [
+                    "rd_req",
+                    "wr_req",
+                    "rd_grant",
+                    "wr_grant",
+                    "read_priority",
                     "tag_empty",
                     "tag_bypass",
                     "tag_push",
@@ -990,12 +991,11 @@ class RamContractBench:
                 self.memories[mem["name"]] = model
                 self.tasks.append(cocotb.start_soon(model.run()))
         self.cover = Counter()
-        self.transitions = set()
+        self.transitions = {ch: set() for ch, _, _ in RAM_DIRECTIONS}
         self.tag_pairs = set()
         self.tag_transitions = set()
         self.latencies = set()
         self.last_tag = {}
-        self.last_target = None
         self.cycle = 0
         self.submitted = self.retired = self.aborted = 0
         self.bready = self.rready = False
@@ -1008,6 +1008,10 @@ class RamContractBench:
     def _clear_queues(self):
         self.drive = {ch: deque() for ch in ("aw", "w", "ar")}
         self.requests = {ch: deque() for ch in ("aw", "w", "ar")}
+        self.slots = dict.fromkeys(("r", "w"))
+        self.active_target = dict.fromkeys(self.slots, 1)
+        self.last_target = dict.fromkeys(self.slots)
+        self.read_priority = {mem["name"]: True for mem in self.mems}
         self.expected = {ch: deque() for ch in ("r", "w")}
         self.responses = {ch: deque() for ch in ("r", "w")}
         self.inflight = {ch: deque() for ch in ("r", "w")}
@@ -1129,7 +1133,6 @@ class RamContractBench:
     async def reset(self):
         self.aborted += sum(map(len, self.responses.values()))
         self._clear_queues()
-        self.last_target = None
         self.last_tag.clear()
         # RAM storage survives reset, but registers and ALL pending work do not.
         fresh = RdlStressModel(_stress_top(self.dut))
@@ -1145,6 +1148,8 @@ class RamContractBench:
             "r_wait_ack",
             "b_fifo_count",
             "r_fifo_count",
+            "int_rd_valid",
+            "int_wr_valid",
             "int_rd_ack",
             "int_wr_ack",
             "ar_fifo_count",
@@ -1179,7 +1184,7 @@ class RamContractBench:
         for _ in range(8):
             await self.step()
         assert not any(self.expected.values()) and not any(self.drive.values())
-        assert not any(self.requests.values())
+        assert not any(self.requests.values()) and not any(self.slots.values())
         assert not any(self.inflight.values()) and not any(self.buffered.values())
         assert not any(self.tags.values()) and not self.next_acks
         assert self.retired + self.aborted == self.submitted
@@ -1203,28 +1208,78 @@ class RamContractBench:
         permitted = reg and reg["write_mask" if write else "read_mask"]
         return 1, None, None, not permitted
 
-    def _check_edge(self, s):
-        old_wait = sum(len(q) for q in self.inflight.values())
-        active_targets = {
-            tx["target"] for queue in self.inflight.values() for tx in queue
+    def _check_issue_paths(self, s):
+        requested = {}
+        credit = {}
+        for ch, kind, bus in RAM_DIRECTIONS:
+            prefix = f"int_{kind}_"
+            tx = self.slots[ch]
+            wait = self.inflight[ch]
+            active = self.active_target[ch]
+            assert s[prefix + "valid"] == (tx is not None)
+            assert s[prefix + "idle"] == (not wait)
+            assert s[prefix + "active_target"] == active
+            assert all(item["target"] == active for item in wait)
+
+            retiring = s[f"axi_{bus}valid"] and s[f"axi_{bus}ready"]
+            credit[ch] = len(wait) + len(self.buffered[ch]) < 2 or bool(retiring)
+            assert s[bus + "_credit"] == credit[ch]
+            if tx is not None:
+                target, _, _, _ = self._decode(tx)
+                assert s[prefix + "addr"] == tx["addr"]
+                assert s[prefix + "target"] == target
+                if ch == "w":
+                    assert (s["int_wr_data"], s["int_wr_strb"]) == (
+                        tx["data"],
+                        tx["strb"],
+                    )
+                if credit[ch] and (not wait or target == active):
+                    requested[ch] = target
+            assert s[prefix + "req"] == (ch in requested)
+
+        issuing = {ch for ch, target in requested.items() if target == 1}
+        for i, mem in enumerate(self.mems):
+            name = mem["name"]
+            target = 1 << (i + 1)
+            read = requested.get("r") == target
+            write = requested.get("w") == target
+            priority = self.read_priority[name]
+            grants = {
+                "r": read and (not write or priority),
+                "w": write and (not read or not priority),
+            }
+            assert s[name + "_read_priority"] == priority, name
+            assert s[name + "_rd_req"] == read and s[name + "_wr_req"] == write, name
+            for ch, kind, _ in RAM_DIRECTIONS:
+                assert s[f"{name}_{kind}_grant"] == grants[ch], (name, kind)
+                if grants[ch]:
+                    issuing.add(ch)
+                    if read and write:
+                        self.cover[f"contended_{kind}"] += 1
+                    self.read_priority[name] = ch == "w"
+            assert s[name + "_en"] == any(grants.values()), name
+            assert s[name + "_we"] == grants["w"], name
+
+        for ch, kind, _ in RAM_DIRECTIONS:
+            assert s[f"int_{kind}_en"] == (ch in issuing), kind
+        self.cover["parallel_issue"] += len(issuing) == 2
+
+        queued = {
+            "r": bool(self.requests["ar"]),
+            "w": bool(self.requests["aw"] and self.requests["w"]),
         }
-        assert s["int_idle"] == (old_wait == 0)
-        if old_wait:
-            assert active_targets == {s["int_active_target"]}
-        # Derive the lock permission from submitted requests and uncaptured work.
-        target_allowed = not old_wait
-        if s["int_valid"]:
-            ch = "w" if s["int_write"] else "r"
-            assert self.expected[ch], "unexpected internal request"
-            request_target, _, _, _ = self._decode(self.expected[ch][0])
-            assert s["int_target"] == request_target
-            target_allowed = not old_wait or request_target in active_targets
-        assert s["int_issue"] == bool(
-            s["int_valid"]
-            and target_allowed
-            and s["b_credit" if s["int_write"] else "r_credit"]
-        )
-        for ch, prefix in (("w", "b"), ("r", "r")):
+        pops = {
+            ch
+            for ch in self.slots
+            if queued[ch] and credit[ch] and (self.slots[ch] is None or ch in issuing)
+        }
+        assert s["ar_pop"] == ("r" in pops)
+        assert s["wr_pop"] == ("w" in pops)
+        self.cover["parallel_pop"] += len(pops) == 2
+        return issuing, pops
+
+    def _check_edge(self, s):
+        for ch, _, prefix in RAM_DIRECTIONS:
             wait, pending = len(self.inflight[ch]), len(self.buffered[ch])
             assert s[prefix + "_wait_ack"] == wait
             assert s[prefix + "_fifo_count"] == pending
@@ -1245,27 +1300,11 @@ class RamContractBench:
             assert s[bus + "_fifo_count"] == len(queue) <= 2
             assert s["axi_" + bus + "ready"] == (len(queue) < 2)
 
-        # Check KI02 at the arbitration boundary, not by bypassing a blocked head.
-        read_waiting = bool(self.requests["ar"])
-        write_waiting = bool(self.requests["aw"] and self.requests["w"])
-        for preferred, other, bit in (("read", "write", 1), ("write", "read", 0)):
-            pc, oc = ("r", "b") if preferred == "read" else ("b", "r")
-            if (
-                s["arb_ready"]
-                and read_waiting
-                and write_waiting
-                and s["arb_read_priority"] == bit
-                and not s[pc + "_credit"]
-                and s[oc + "_credit"]
-            ):
-                assert s["arb_grant_" + other] and not s["arb_grant_" + preferred], (
-                    "KI02 credit veto"
-                )
-                self.cover["eligible_" + other] += 1
+        issuing, pops = self._check_issue_paths(s)
 
-        # ACKs must be exactly last edge's source completion, not merely onehot.
+        # Each direction may ACK independently, but its source and order are exact.
         sources = ["local"] + [m["name"] for m in self.mems]
-        for ch, kind in (("r", "rd"), ("w", "wr")):
+        for ch, kind, _ in RAM_DIRECTIONS:
             active = [name for name in sources if s[name + "_" + kind + "_ack"]]
             expected_sources = [
                 name for name, channel in self.next_acks if channel == ch
@@ -1286,12 +1325,15 @@ class RamContractBench:
                     assert s["int_rd_data"] == tx["result"], (
                         "ACK/data misalignment or unmasked source"
                     )
-        assert len(self.next_acks) <= 1, "two blocks completed together"
+        self.cover["parallel_ack"] += len(self.next_acks) == 2
 
-        if s["arb_grant_read"]:
-            self.requests["ar"].popleft()
-        if s["arb_grant_write"]:
-            assert self.requests["aw"].popleft() is self.requests["w"].popleft()
+        # Capture replacements before accepting this edge's new AXI handshakes.
+        replacements = {}
+        if "r" in pops:
+            replacements["r"] = self.requests["ar"].popleft()
+        if "w" in pops:
+            replacements["w"] = self.requests["aw"].popleft()
+            assert replacements["w"] is self.requests["w"].popleft()
         for bus, queue in self.drive.items():
             if s["axi_" + bus + "valid"] and s["axi_" + bus + "ready"]:
                 tx = queue.popleft()
@@ -1341,35 +1383,35 @@ class RamContractBench:
         for (source, ch), tx in self.next_acks.items():
             self.inflight[ch].popleft()
             self.buffered[ch].append(tx)
-            if source != "local" and not self.tags[source] and old_wait:
-                self.cover["empty_ack"] += 1
-                if s["int_valid"] and s["int_target"] != s["int_active_target"]:
-                    assert not s["int_issue"] and not target_allowed, (
-                        "lock released before ACK CAPTURE"
-                    )
+            if source != "local" and not self.tags[source]:
+                parked = self.slots[ch]
+                if parked is not None and self._decode(parked)[0] != tx["target"]:
+                    assert ch not in issuing, "lock released before ACK capture"
                     self.cover["empty_ack_blocked"] += 1
+
+        issued, next_acks = self._record_issues(s, issuing)
+        for ch in self.slots:
+            if ch in issuing or ch in replacements:
+                self.slots[ch] = replacements.get(ch)
+        self._check_memory_responses(s, issued, next_acks)
+
+    def _record_issues(self, s, issuing):
+        issued = {}
         next_acks = {}
-        issued = None
-        if s["int_issue"]:
-            ch = "w" if s["int_write"] else "r"
-            assert self.expected[ch], "unexpected internal issue"
-            tx = self.expected[ch].popleft()
-            assert tx["accepted"] == ({"aw", "w"} if tx["write"] else {"ar"})
-            assert s["int_addr"] == tx["addr"]
-            assert s["int_wr_en"] == tx["write"] and s["int_rd_en"] == (not tx["write"])
-            if tx["write"]:
-                assert (s["int_wr_data"], s["int_wr_strb"]) == (tx["data"], tx["strb"])
+        # A CSR read and write on the same edge observe the pre-write value.
+        for ch, kind, _ in RAM_DIRECTIONS:
+            if ch not in issuing:
+                continue
+            tx = self.slots[ch]
+            assert self.expected[ch].popleft() is tx, "internal issue reordered"
+            assert tx["accepted"] == ({"aw", "w"} if ch == "w" else {"ar"})
             target, mem, index, error = self._decode(tx)
-            assert s["int_target"] == target
-            if old_wait:
-                assert target_allowed and target == s["int_active_target"], (
-                    "target switched with uncaptured completions"
-                )
-            if self.last_target is not None and target != self.last_target:
-                self.transitions.add((self.last_target, target))
-                if s["b_fifo_count"] or s["r_fifo_count"]:
-                    self.cover["buffered_switch"] += 1
-            self.last_target = target
+            if s[f"int_{kind}_idle"]:
+                self.active_target[ch] = target
+            last = self.last_target[ch]
+            if last is not None and target != last:
+                self.transitions[ch].add((last, target))
+            self.last_target[ch] = target
             tx.update(
                 target=target,
                 resp=2 if error else 0,
@@ -1377,30 +1419,21 @@ class RamContractBench:
                 issued=True,
                 cycle=self.cycle,
             )
-            physical = mem is not None and target != 1
-            for spec in self.mems:
-                name = spec["name"]
-                selected = physical and spec is mem
-                assert s[name + "_en"] == selected, (
-                    f"unexpected/missing physical request on {name}"
-                )
-                if selected:
-                    assert s[name + "_addr"] == index and s[name + "_we"] == tx["write"]
-                    if tx["write"]:
-                        assert s[name + "_din"] == tx["data"] & (
-                            (1 << spec["width"]) - 1
-                        )
-                        assert s[name + "_be"] == tx["strb"]
-            if physical:
+            if target != 1:
                 name = mem["name"]
+                assert s[name + "_addr"] == index, name
                 tx["snapshot"] = self.reference.mems[name][index]
-                tx["result"] = tx["snapshot"] if not tx["write"] else 0
-                if tx["write"]:
+                if ch == "w":
+                    assert s[name + "_din"] == tx["data"] & ((1 << mem["width"]) - 1)
+                    assert s[name + "_be"] == tx["strb"]
                     mask = _wstrb_to_mask(tx["strb"], mem["width"])
                     self.reference.mems[name][index] = (tx["snapshot"] & ~mask) | (
                         tx["data"] & mask
                     )
-                issued = (name, tx)
+                else:
+                    tx["result"] = tx["snapshot"]
+                assert name not in issued, "two issues on one physical port"
+                issued[name] = tx
                 if name in self.last_tag:
                     self.tag_pairs.add((self.last_tag[name], tx["write"]))
                 self.last_tag[name] = tx["write"]
@@ -1408,7 +1441,7 @@ class RamContractBench:
             else:
                 if not error and mem is None:
                     reg = self.reference.regs[tx["addr"]]
-                    if tx["write"]:
+                    if ch == "w":
                         mask = reg["write_mask"] & _wstrb_to_mask(tx["strb"])
                         reg["value"] = (reg["value"] & ~mask) | (tx["data"] & mask)
                     else:
@@ -1416,10 +1449,9 @@ class RamContractBench:
                 next_acks[("local", ch)] = tx
                 self.cover["local_error" if error else "local_okay"] += 1
             self.inflight[ch].append(tx)
-        else:
-            assert not s["int_rd_en"] and not s["int_wr_en"]
-            assert not any(s[m["name"] + "_en"] for m in self.mems)
+        return issued, next_acks
 
+    def _check_memory_responses(self, s, issued, next_acks):
         for mem in self.mems:
             name = mem["name"]
             queue = self.tags[name]
@@ -1442,8 +1474,7 @@ class RamContractBench:
             ):
                 assert s[name + "_" + suffix] == bool(expected), (name, suffix)
             if req:
-                assert issued is not None and issued[0] == name
-                queue.append(issued[1])
+                queue.append(issued[name])
             if valid:
                 assert queue, f"unsolicited RAM response on {name}"
                 tx = queue.popleft()
@@ -1468,7 +1499,7 @@ class RamContractBench:
             self.cover["bypass"] += bool(bypass)
             self.cover["enqueue_empty"] += bool(push and not old_count)
             self.cover["push_pop"] += bool(push and pop)
-            if push and pop and tx["write"] != issued[1]["write"]:
+            if push and pop and tx["write"] != issued[name]["write"]:
                 self.cover["push_pop_different_tag"] += 1
             self.tag_transitions.add((old_count, len(queue)))
             if push and not old_count and name in self.drained_tags:
@@ -1586,26 +1617,30 @@ async def ram_tag_fifo_delayed(dut):
 
 
 async def _delayed_switch(bench, source, operation):
+    write = operation[0]
+    ch, other = ("w", "r") if write else ("r", "w")
     memory = bench.memories[source["name"]]
     memory.hold = True
     bench.bready = bench.rready = False
-    await bench.issue(False, source["address"])
-    await bench.issue(True, source["address"] + 4, 0xD7C6B5A4, 0x6)
-    tx = bench.submit(*operation)
-    for _ in range(6):
-        await bench.step()
-    assert tx["accepted"] and not tx["issued"], (
-        "cross-target operation overtook delayed RAM"
+    first = await bench.issue(write, source["address"], 0xD7C6B5A4, 0x6)
+    parked = bench.submit(*operation)
+    await bench.until(lambda: bench.slots[ch] is parked, "parked cross-target request")
+
+    # The other direction may issue and complete while this target stays locked.
+    independent = bench.submit(not write, _unmapped_address(bench))
+    await bench.until(
+        lambda: independent in bench.buffered[other], "opposite ACK capture"
+    )
+    assert list(bench.inflight[ch]) == [first] and not parked["issued"], (
+        "same-direction target switch overtook delayed RAM"
     )
     before = bench.cover["empty_ack_blocked"]
     memory.hold = False
-    await bench.until(lambda: tx["issued"], "target switch with buffered AXI responses")
-    assert bench.cover["empty_ack_blocked"] > before, (
+    await bench.until(lambda: parked["issued"], "target switch with buffered response")
+    assert bench.cover["empty_ack_blocked"] == before + 1, (
         "missed tag-empty/ACK-pending boundary"
     )
-    assert bench.cover["buffered_switch"], (
-        "switch incorrectly requires AXI response drain"
-    )
+    assert bench.buffered[ch][0] is first, "target switch required AXI response drain"
     for _ in range(12):
         await bench.step()
     await bench.drain()
@@ -1616,22 +1651,37 @@ async def ram_block_switching(dut):
     bench = RamContractBench(dut)
     await bench.reset()
     source = _rw_memory(bench)
-    # Check data masking between distinct RAMs and LOCAL, both directions.
+    # Check target changes and data masking between distinct RAMs and LOCAL.
     if bench.reference.regs:
         local = next(
-            addr for addr, reg in bench.reference.regs.items() if reg["write_mask"]
+            addr
+            for addr, reg in bench.reference.regs.items()
+            if reg["read_mask"] and reg["write_mask"]
         )
         await bench.issue(True, local, 0xCAFEBABE)
         await bench.drain()
         await _delayed_switch(bench, source, (False, local))
-        for mem in bench.mems:
-            if mem is not source and mem["is_sw_readable"] and mem["is_sw_writable"]:
-                await _delayed_switch(bench, source, (False, mem["address"]))
-                await _delayed_switch(bench, mem, (False, source["address"] + 4))
+        await _delayed_switch(bench, source, (True, local, 0x12345678, 0x9))
         await bench.issue(False, local)
         await bench.issue(False, source["address"])
         await bench.drain()
-        assert {(1, 2), (2, 1), (2, 4), (4, 2)} <= bench.transitions
+
+    source_bit = 1 << (bench.mems.index(source) + 1)
+    for write, ch, permission in (
+        (False, "r", "is_sw_readable"),
+        (True, "w", "is_sw_writable"),
+    ):
+        for i, mem in enumerate(bench.mems):
+            if mem is source or not mem[permission]:
+                continue
+            await _delayed_switch(bench, source, (write, mem["address"], 0x13579BDF))
+            await _delayed_switch(
+                bench, mem, (write, source["address"] + 4, 0x2468ACE0)
+            )
+            bit = 1 << (i + 1)
+            assert {(source_bit, bit), (bit, source_bit)} <= bench.transitions[ch]
+        if bench.reference.regs:
+            assert {(1, source_bit), (source_bit, 1)} <= bench.transitions[ch]
 
     operations = [(True, source["address"], 0xFFFFFFFF, 0)]
     for mem in bench.mems:
@@ -1644,6 +1694,29 @@ async def ram_block_switching(dut):
     operations += [(False, hole), (True, hole, 0x11223344, 0xF), (True, hole, 0, 0)]
     for operation in operations:
         await _delayed_switch(bench, source, operation)
+
+    # A direction can leave a RAM after its own ACK, with opposite tags still queued.
+    memory = bench.memories[source["name"]]
+    for write in (False, True):
+        ch = "w" if write else "r"
+        memory.hold = True
+        bench.bready = bench.rready = False
+        first = await bench.issue(write, source["address"], 0xABCDEF01, 0x5)
+        opposite = await bench.issue(not write, source["address"] + 4, 0x76543210)
+        parked = bench.submit(write, hole)
+        await bench.until(
+            lambda ch=ch, parked=parked: bench.slots[ch] is parked,
+            "target change to park behind RAM",
+        )
+        memory.hold = False
+        memory.response_budget = 1
+        await bench.until(
+            lambda parked=parked: parked["issued"], "direction to leave nonempty RAM"
+        )
+        assert list(bench.tags[source["name"]]) == [opposite]
+        assert list(bench.buffered[ch]) == [first]
+        await bench.drain()
+
     for mem in bench.mems:
         if mem["is_sw_writable"]:
             await bench.issue(True, mem["address"], 0x87654321, 0xB)
@@ -1652,6 +1725,77 @@ async def ram_block_switching(dut):
         await bench.drain()
     assert bench.cover["local_error"] and bench.cover["local_okay"]
     assert bench.cover["stable_b"] and bench.cover["stable_r"]
+
+
+@cocotb.test(timeout_time=100, timeout_unit="us")
+async def ram_split_ports(dut):
+    bench = RamContractBench(dut, latency=(1, 1))
+    await bench.reset()
+    pairs = [
+        (read, write)
+        for read in bench.mems
+        if read["is_sw_readable"]
+        for write in bench.mems
+        if write["is_sw_writable"] and write is not read
+    ]
+    assert pairs, "split-port coverage requires distinct read and write memories"
+    for read, write in pairs:
+        bench.bready = bench.rready = False
+        before = bench.cover.copy()
+        reads, writes = [], []
+        for index in range(2):
+            reads.append(bench.submit(False, read["address"] + 4 * index))
+            writes.append(
+                bench.submit(
+                    True,
+                    write["address"] + 4 * (1 - index),
+                    0x01234567 ^ (index * DATA_MASK),
+                    0x5 << index,
+                )
+            )
+        await bench.until(
+            lambda: all(len(queue) == 2 for queue in bench.buffered.values()),
+            "both directions' stalled response FIFOs to fill",
+        )
+        assert reads[0]["cycle"] + 1 == reads[1]["cycle"]
+        assert [tx["cycle"] for tx in reads] == [tx["cycle"] for tx in writes]
+        for event in ("parallel_pop", "parallel_issue", "parallel_ack"):
+            assert bench.cover[event] == before[event] + 2, event
+        assert (
+            list(bench.buffered["r"]) == reads and list(bench.buffered["w"]) == writes
+        )
+        await bench.drain()
+
+
+@cocotb.test(timeout_time=100, timeout_unit="us")
+async def ram_memory_round_robin(dut):
+    bench = RamContractBench(dut)
+    mem = _rw_memory(bench)
+    memory = bench.memories[mem["name"]]
+    addr = mem["address"]
+    for priming, order in (
+        ((), (False, True, False, True)),
+        ((False,), (True, False)),
+        ((False, True), (False, True)),
+    ):
+        await bench.reset()
+        memory.hold = True
+        bench.bready = bench.rready = False
+        for write in priming:
+            await bench.issue(write, addr, 0x09F8E7D6, 0x6)
+        # Both slots arrive together; lone grants above also update the preference.
+        txs = [
+            bench.submit(write, addr, 0xA1B2C3D4 ^ index, 0x5 << (index % 2))
+            for index, write in enumerate(order)
+        ]
+        await bench.until(
+            lambda txs=txs: all(tx["issued"] for tx in txs), "contending issues"
+        )
+        start = txs[0]["cycle"]
+        assert [tx["cycle"] for tx in txs] == list(range(start, start + len(txs)))
+        assert list(bench.tags[mem["name"]])[-len(txs) :] == txs
+        await bench.drain()
+    assert bench.cover["contended_rd"] and bench.cover["contended_wr"]
 
 
 @cocotb.test(timeout_time=100, timeout_unit="us")
@@ -1664,12 +1808,19 @@ async def ram_reset_outstanding(dut):
         bench.bready = bench.rready = False
         memory.hold = True
         memory.response_budget = None
-        for write in (False, True, False, True):
+        hole = _unmapped_address(bench)
+        for write in (False, True):
             await bench.issue(write, mem["address"], 0x1234ABCD, 0xA)
-        # Also flush AXI-accepted but not internally issued head/back work.
-        bench.submit(False, _unmapped_address(bench))
-        for _ in range(3):
-            await bench.step()
+        # Leave both issue slots and all input FIFOs occupied when reset arrives.
+        for write in (False, True):
+            bench.submit(write, mem["address"] + 4, 0xABCDEF01, 0x3)
+            bench.submit(write, hole)
+            bench.submit(write, hole)
+        await bench.until(
+            lambda: all(len(queue) == 2 for queue in bench.inflight.values()),
+            "four issued transactions before reset",
+        )
+        assert all(bench.slots.values()) and all(bench.requests.values())
         if ack_pending:
             memory.hold = False
             memory.response_budget = 1
@@ -1688,9 +1839,8 @@ async def ram_reset_outstanding(dut):
             await bench.issue(write, mem["address"], 0x76543210, 0x5)
         await bench.drain()
         bench.cover["reset_ack" if ack_pending else "reset_tags"] += 1
-    assert (
-        bench.aborted >= 10 and bench.cover["reset_ack"] and bench.cover["reset_tags"]
-    )
+    assert bench.aborted == 16
+    assert bench.cover["reset_ack"] and bench.cover["reset_tags"]
 
 
 @cocotb.test(timeout_time=100, timeout_unit="us")
@@ -1702,16 +1852,37 @@ async def ram_credit_arbitration(dut):
     for saturated_write in (False, True):
         memory.hold = True
         bench.bready = bench.rready = False
-        await bench.issue(saturated_write, mem["address"], 0x32107654, 0x3)
-        await bench.issue(saturated_write, mem["address"] + 4, 0xBA98FEDC, 0xC)
-        # Keep the saturated channel out of the head to isolate credit arbitration.
-        bench.submit(saturated_write, mem["address"], 0x01234567, 0xF)
-        bench.submit(not saturated_write, mem["address"], 0x89ABCDEF, 0x5)
-        bench.submit(not saturated_write, mem["address"] + 4, 0xFEDCBA98, 0xA)
-        key = "eligible_read" if saturated_write else "eligible_write"
-        await bench.until(lambda key=key: bool(bench.cover[key]), f"KI02 {key}")
+        ch = "w" if saturated_write else "r"
+        addr = mem["address"]
+        first = bench.submit(saturated_write, addr, 0x32107654, 0x3)
+        second = bench.submit(saturated_write, addr + 4, 0xBA98FEDC, 0xC)
+        parked = bench.submit(saturated_write, addr, 0x01234567)
+        queued = bench.submit(saturated_write, addr + 4, 0x76543210)
+        await bench.until(lambda second=second: second["issued"], "saturating issues")
+        assert bench.slots[ch] is parked
+
+        independent = (
+            bench.submit(not saturated_write, addr, 0x89ABCDEF, 0x5),
+            bench.submit(not saturated_write, addr + 4, 0xFEDCBA98, 0xA),
+        )
+        await bench.until(
+            lambda independent=independent: all(tx["issued"] for tx in independent),
+            "opposite-credit issues",
+        )
+        assert queued["accepted"] and not queued["issued"]
+        assert bench.slots[ch] is parked and not parked["issued"]
+        assert list(bench.inflight[ch]) == [first, second]
+        assert len(bench.tags[mem["name"]]) == 4
+
+        memory.hold = False
+        memory.response_budget = 1
+        await bench.until(lambda ch=ch: bool(bench.buffered[ch]), "first ACK capture")
+        bench.bready, bench.rready = saturated_write, not saturated_write
+        await bench.step()
+        assert parked["issued"] and bench.slots[ch] is queued, (
+            "same-edge retirement did not restore issue and refill credit"
+        )
         await bench.drain()
-    assert bench.cover["eligible_read"] and bench.cover["eligible_write"]
 
 
 @cocotb.test(timeout_time=100, timeout_unit="us")
@@ -1743,7 +1914,7 @@ async def ram_response_fifo(dut):
                 if simultaneous:
                     # Align READY with ACK capture to exercise simultaneous push/pop.
                     await bench.until(
-                        lambda ch=ch: any(channel == ch for _, channel in bench.next_acks),
+                        lambda ch=ch: any(key[1] == ch for key in bench.next_acks),
                         "second response ACK before capture",
                     )
                     assert len(bench.buffered[ch]) == 1
@@ -1816,6 +1987,15 @@ async def _latency_contract(dut, *, combinational):
         for write in (False, True):
             await bench.issue(write, spec["address"], 0x7654ABCD, 0x3)
             await bench.drain()
+    if combinational:
+        # A RAM bypass and a local error can produce registered ACKs together.
+        hole = _unmapped_address(bench)
+        before = bench.cover["parallel_ack"]
+        for write in (False, True):
+            bench.submit(write, mem["address"], 0x7654BA98, 0xC)
+            bench.submit(not write, hole)
+            await bench.drain()
+        assert bench.cover["parallel_ack"] == before + 2
     assert bench.latencies == ({0} if combinational else {1}), bench.latencies
     assert bench.tag_pairs == {
         (False, False),
@@ -1975,6 +2155,8 @@ def test_memory_read_timing(testcase, tmp_path):
     [
         "ram_tag_fifo_delayed",
         "ram_block_switching",
+        "ram_split_ports",
+        "ram_memory_round_robin",
         "ram_reset_outstanding",
         "ram_credit_arbitration",
         "ram_response_fifo",

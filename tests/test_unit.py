@@ -480,6 +480,15 @@ def test_field_bus_mapping_preserves_logical_positions(field_bus_mapping):
     assert field["wstrb_cases"] == [{"be": be, "mask": mask} for be, mask in strobes]
 
 
+def _assert_field_selects(content, addr_width, aligned_address, writable=True):
+    for direction in ("rd", "wr") if writable else ("rd",):
+        assert _assigned_expression(content, f"target_value_{direction}_sel") == (
+            f"(int_{direction}_addr[{addr_width - 1}:2]=={addr_width - 2}'h{aligned_address:x})"
+        )
+    if not writable:
+        assert "target_value_wr_sel" not in content
+
+
 def _assert_target_byte_enables(content, bus_lsb, strobes):
     expected = []
     for be, bus_mask in strobes:
@@ -487,7 +496,7 @@ def _assert_target_byte_enables(content, bus_lsb, strobes):
         low = (bus_mask & -bus_mask).bit_length() - 1
         expected.append((be.bit_length() - 1, high - bus_lsb, low - bus_lsb, high, low))
     assignments = re.findall(
-        r"if\(int_wr_en&&target_value_sel&&int_wr_strb\[(\d+)\]\)begin"
+        r"if\(local_wr_en&&target_value_wr_sel&&int_wr_strb\[(\d+)\]\)begin"
         r"target_value_value\[(\d+):(\d+)\]<=int_wr_data\[(\d+):(\d+)\];",
         content,
     )
@@ -507,9 +516,7 @@ def test_convert_renders_bus_lane_slices(field_bus_mapping):
         f"local_rd_data_next{bus_slice}=local_rd_data_next{bus_slice}|target_value_value;"
     ) in content
     assert "localparamintegerADDR_WIDTH=3;" in content
-    assert _assigned_expression(content, "target_value_sel") == (
-        f"(int_addr[2:2]==1'h{address // 4:x})"
-    )
+    _assert_field_selects(content, 3, address // 4)
 
 
 def test_c_header_uses_aligned_word_coordinates(field_bus_mapping):
@@ -793,9 +800,7 @@ def test_msb0_rtl_uses_normalized_bus_slices(msb0_field_mapping):
     assert (
         f"local_rd_data_next{bus_slice}=local_rd_data_next{bus_slice}|target_value_value;"
     ) in content
-    assert _assigned_expression(content, "target_value_sel") == (
-        f"(int_addr[2:2]==1'h{expected['aligned_address']:x})"
-    )
+    _assert_field_selects(content, 3, expected["aligned_address"])
 
 
 def test_msb0_c_header_uses_normalized_bus_coordinates(msb0_field_mapping):
@@ -850,7 +855,7 @@ def test_single_narrow_register_keeps_byte_address_bits(tmp_path, width):
     assert "localparamintegerADDR_WIDTH=3;" in content
     assert "inputwire[2:0]s_axi_awaddr" in content
     assert "inputwire[2:0]s_axi_araddr" in content
-    assert _assigned_expression(content, "target_value_sel") == "(int_addr[2:2]==1'h0)"
+    _assert_field_selects(content, 3, 0)
     assert "[-1:0]" not in content
 
 
@@ -894,7 +899,8 @@ def test_address_width_uses_map_extent(tmp_path, body, expected_width):
         content = _compact_verilog(convert(top, template))
         assert f"[{expected_width - 1}:0]s_axi_awaddr" in content
         assert f"[{expected_width - 1}:0]s_axi_araddr" in content
-        assert "int_addr[1:2]" not in content
+        assert "int_rd_addr[1:2]" not in content
+        assert "int_wr_addr[1:2]" not in content
 
 
 def test_zero_size_model_uses_minimum_address_width():
@@ -1340,9 +1346,7 @@ def test_convert_sizes_field_and_address_literals(
 
     assignment = "<=" if field["implements_storage"] else "="
     assert f"target_value_value{assignment}{width}'h{reset:x};" in content
-    assert _assigned_expression(content, "target_value_sel") == (
-        f"(int_addr[{addr_width - 1}:2]=={addr_width - 2}'h{address // 4:x})"
-    )
+    _assert_field_selects(content, addr_width, address // 4, writable=sw == "rw")
     assert re.search(r"(?<!\d)'[sS]?[bBoOdDhH]", content) is None
 
 
@@ -1378,7 +1382,7 @@ def test_memory_address_geometry(tmp_path, entries, base):
         )
         addr_width = max(3, (top.total_size - 1).bit_length())
         assert _assigned_expression(rtl, "ram_byte_offset") == (
-            f"int_addr-{addr_width}'h{base:x}"
+            f"(ram_wr_grant?int_wr_addr:int_rd_addr)-{addr_width}'h{base:x}"
         )
 
 
@@ -1392,7 +1396,7 @@ def test_convert_renders_memory_base_relative_address(memory_alignment_rdl):
     assert f"localparamintegerADDR_WIDTH={addr_width};" in content
     assert f"wire[ADDR_WIDTH-1:0]{name}_byte_offset;" in content
     assert _assigned_expression(content, f"{name}_byte_offset") == (
-        f"int_addr-{addr_width}'h{base:x}"
+        f"({name}_wr_grant?int_wr_addr:int_rd_addr)-{addr_width}'h{base:x}"
     )
     assert _assigned_expression(content, f"{name}_addr") == f"{name}_byte_offset[3:2]"
     assert f"outputwire[1:0]{name}_addr," in content
@@ -1405,78 +1409,65 @@ def test_convert_renders_response_targets(rdl_path):
     mems = _gather(top, MemGatheringListener).mems
     content = _compact_verilog(convert(top, "{{axi4l}}_regs.v.jinja2"))
 
-    for component in [*fields, *mems]:
-        name = component["name"]
-        assert f"wire{name}_sel;" in content
-        assert "int_addr" in _assigned_expression(content, f"{name}_sel")
-        assert f"{name}_strb" not in content
+    assert f"localparamintegerTARGET_COUNT={len(mems) + 1};" in content
     assert "reg[STRB_WIDTH-1:0]int_wr_strb;" in content
     assert "w_strb_fifo<={w_strb_fifo[STRB_WIDTH-1:0],s_axi_wstrb};" in content
-
-    assert f"localparamintegerTARGET_COUNT={len(mems) + 1};" in content
-    assert "wire[TARGET_COUNT-1:0]int_target;" in content
-    assert "reg[TARGET_COUNT-1:0]int_active_target;" in content
-    assert _assigned_expression(content, "int_idle") == (
-        "(b_wait_ack==2'd0)&&(r_wait_ack==2'd0)"
-    )
-    assert _assigned_expression(content, "int_issue") == (
-        "int_valid&&(int_idle||(int_target==int_active_target))"
-        "&&(int_write?b_credit:r_credit)"
-    )
-    assert "if(int_issue&&int_idle)beginint_active_target<=int_target;" in content
-    for obsolete in (
-        "_rd_sel",
-        "rd_mem_pending",
-        "rd_mem_valid",
-        "rd_mem_issue",
-        "target_allowed",
-        "read_waiting",
-        "write_waiting",
-    ):
-        assert obsolete not in content
-
-    targets = [f"{mem['name']}_target" for mem in mems]
-    local_target = "!(" + "||".join(["1'b0"] + targets) + ")"
-    assert _assigned_expression(content, "int_target") == (
-        "{" + ",".join(list(reversed(targets)) + [local_target]) + "}"
-    )
     if not mems:
-        assert "int_target[TARGET_COUNT-1:1]" not in content
         assert "_tag_fifo" not in content
     assert "[-1:0]" not in content
 
-    for mem in mems:
-        writable = int(mem["is_sw_writable"])
-        readable = int(mem["is_sw_readable"])
-        # Decode before issue: zero-strobe/prohibited operations use LOCAL.
-        assert _assigned_expression(content, f"{mem['name']}_target") == (
-            f"{mem['name']}_sel&&((int_write&&1'b{writable}&&(|int_wr_strb))"
-            f"||(!int_write&&1'b{readable}))"
+    for direction, channel, access in (("wr", "b", "writable"), ("rd", "r", "readable")):
+        path = f"int_{direction}"
+        assert f"wire[TARGET_COUNT-1:0]{path}_target;" in content
+        assert f"reg[TARGET_COUNT-1:0]{path}_active_target;" in content
+        assert _assigned_expression(content, f"{path}_idle") == f"({channel}_wait_ack==2'd0)"
+        assert _assigned_expression(content, f"{path}_req") == (
+            f"{path}_valid&&{channel}_credit&&({path}_idle||({path}_target=={path}_active_target))"
         )
-        for direction, allowed in (("wr", writable), ("rd", readable)):
+        assert (
+            f"if({path}_en&&{path}_idle)begin{path}_active_target<={path}_target;"
+        ) in content
+        for component in [*fields, *mems]:
+            name = component["name"]
+            select = f"{name}_{direction}_sel"
+            allowed = component[f"is_sw_{access}"]
+            assert (f"wire{select};" in content) == allowed
+            if allowed:
+                assert f"{path}_addr" in _assigned_expression(content, select)
+            assert f"{name}_strb" not in content
+
+        targets = [f"{mem['name']}_{direction}_target" for mem in mems]
+        local_target = "!(" + "||".join(["1'b0"] + targets) + ")"
+        assert _assigned_expression(content, f"{path}_target") == (
+            "{" + ",".join(list(reversed(targets)) + [local_target]) + "}"
+        )
+        assert _assigned_expression(content, f"{path}_en") == "||".join(
+            [f"local_{direction}_en"] + [f"{mem['name']}_{direction}_grant" for mem in mems]
+        )
+        for mem, target in zip(mems, targets):
+            allowed = mem[f"is_sw_{access}"]
+            select = f"{mem['name']}_{direction}_sel"
+            strobe = "&&(|int_wr_strb)" if direction == "wr" else ""
+            assert _assigned_expression(content, target) == (
+                select + strobe if allowed else "1'b0"
+            )
             error_decode = _assigned_expression(content, f"local_{direction}_err_next")
-            assert (f"{mem['name']}_sel" in error_decode) == bool(allowed)
+            assert (select in error_decode) == (allowed and direction == "wr")
 
 
 @pytest.mark.parametrize("rdl_path", [GPIO_RDL, SIMPLE_RDL, RAM_RDL, MEM_ACCESS_RDL])
-def test_convert_renders_arbitration(rdl_path):
+def test_convert_renders_independent_request_slots(rdl_path):
     content = _compact_verilog(convert(_compile(rdl_path), "{{axi4l}}_regs.v.jinja2"))
+    assert "arb_grant_" not in content
     expected_assignments = {
-        "arb_ready": "!int_valid||int_issue",
-        "arb_read_eligible": "(ar_fifo_count!=2'd0)&&r_credit",
-        "arb_write_eligible": "(aw_fifo_count!=2'd0)&&(w_fifo_count!=2'd0)&&b_credit",
-        "arb_grant_read": (
-            "arb_ready&&arb_read_eligible&&(!arb_write_eligible||arb_read_priority)"
-        ),
-        "arb_grant_write": (
-            "arb_ready&&arb_write_eligible&&(!arb_read_eligible||!arb_read_priority)"
-        ),
+        "ar_pop": "(!int_rd_valid||int_rd_en)&&(ar_fifo_count!=2'd0)&&r_credit",
+        "wr_pop": "(!int_wr_valid||int_wr_en)&&(aw_fifo_count!=2'd0)&&(w_fifo_count!=2'd0)&&b_credit",
     }
     for signal, expression in expected_assignments.items():
         assert _assigned_expression(content, signal) == expression
     for channel in ("ar", "aw", "w"):
         count = f"{channel}_fifo_count"
-        pop = "arb_grant_read" if channel == "ar" else "arb_grant_write"
+        pop = "ar_pop" if channel == "ar" else "wr_pop"
         assert f"reg[1:0]{count};" in content
         assert f"{count}<=2'd0;" in content
         assert (
@@ -1568,7 +1559,7 @@ def test_convert_renders_registered_response_sources(rdl_path):
         assert f"reglocal_{direction}_ack;" in content
         assert f"reglocal_{direction}_err;" in content
         assert _assigned_expression(content, f"local_{direction}_en") == (
-            f"int_{direction}_en&&int_target[0]"
+            f"int_{direction}_req&&int_{direction}_target[0]"
         )
         assert f"local_{direction}_ack<=local_{direction}_en;" in content
         assert f"local_{direction}_ack<=1'b0;" in content
@@ -1596,9 +1587,7 @@ def test_convert_renders_registered_response_sources(rdl_path):
     assert len(merge_terms) == 2 + len(mems)
     for term in merge_terms:
         assert "_dout" not in term
-        assert "int_addr" not in term
-        assert "int_target" not in term
-        assert "int_active_target" not in term
+        assert not re.search(r"int_(rd|wr)_(addr|target|active_target)", term)
 
     for index, mem in enumerate(mems, 1):
         name = mem["name"]
@@ -1607,8 +1596,12 @@ def test_convert_renders_registered_response_sources(rdl_path):
         assert f"wire[1:0]{name}_tag_fifo_idx;" in content
         assert f"{name}_tag_fifo_count<=3'd0;" in content
         expected_assignments = {
-            "en": f"int_issue&&int_target[{index}]",
-            "we": f"{name}_en&&int_write",
+            "rd_req": f"int_rd_req&&int_rd_target[{index}]",
+            "wr_req": f"int_wr_req&&int_wr_target[{index}]",
+            "rd_grant": f"{name}_rd_req&&(!{name}_wr_req||{name}_read_priority)",
+            "wr_grant": f"{name}_wr_req&&(!{name}_rd_req||!{name}_read_priority)",
+            "en": f"{name}_rd_grant||{name}_wr_grant",
+            "we": f"{name}_wr_grant",
             "be": f"{name}_we?int_wr_strb:{{STRB_WIDTH{{1'b0}}}}",
             "tag_fifo_idx": f"{name}_tag_fifo_count[1:0]-2'd1",
             "tag_empty": f"{name}_tag_fifo_count==3'd0",

@@ -417,6 +417,40 @@ def test_unaligned_field_crosses_byte_lanes(tmp_path):
     )
 
 
+def test_csr_read_before_same_cycle_write(tmp_path):
+    _directed(
+        tmp_path,
+        _PACKED + _THIRD,
+        3,
+        {
+            "first_value_out": (16, None),
+            "second_value_out": (16, None),
+            "third_value_out": (32, None),
+        },
+        """
+        fork
+            expect_word(0, 32'habcd1234);
+            write_word(0, 32'hffff0056, 4'h1);
+        join
+        expect_word(0, 32'habcd1256);
+        fork
+            expect_word(4, 32'h89abcdef);
+            write_word(0, 32'h00aaffff, 4'h4);
+        join
+        expect_word(0, 32'habaa1256);
+        if (concurrent_issues != 2)
+            $fatal(1, "TEST FAILED: CSR read and write did not issue together");
+        """,
+        helpers="""
+        integer concurrent_issues = 0;
+        always @(posedge clk) begin
+            if (resetn && DUT.local_rd_en && DUT.local_wr_en)
+                concurrent_issues = concurrent_issues + 1;
+        end
+        """,
+    )
+
+
 def test_packed_readonly_writeonly(tmp_path):
     _directed(
         tmp_path,
