@@ -385,6 +385,7 @@ module {{ top_name }}_regs (
     //--------------------------------------------------------------------------
     // Field logic
     //--------------------------------------------------------------------------
+    {%- if writable_fields | selectattr("implements_storage") | selectattr("is_hw_writable") | list %}
 
     wire [DATA_WIDTH-1:0] sw_byte_mask;
 
@@ -394,12 +395,13 @@ module {{ top_name }}_regs (
             assign sw_byte_mask[sw_byte_idx*8 +: 8] = {8{int_wr_strb[sw_byte_idx]}};
         end
     endgenerate
+    {%- endif %}
     {%- for field in fields %}
 
     // Field {{ field.hierarchy }} @'h{{ '{:x}'.format(field.address) }}[{{ field.msb }}:{{ field.lsb }}]
 
     reg  [{{ field.width-1 }}:0] {{ field.name }}_value;
-    {%- if field.implements_storage and field.is_sw_writable %}
+    {%- if field.implements_storage and field.is_sw_writable and field.is_hw_writable %}
     wire [{{ field.width-1 }}:0] {{ field.name }}_sw_mask;
 
     assign {{ field.name }}_sw_mask = sw_byte_mask[{{ field.bus_msb }}:{{ field.bus_lsb }}];
@@ -409,17 +411,22 @@ module {{ top_name }}_regs (
     always @(posedge s_axi_aclk) begin
         if (!s_axi_aresetn) begin
             {{ field.name }}_value <= {{ field.width }}'h{{ '{:x}'.format(field.reset) }};
-        {%- if field.is_sw_writable %}
-        end else if (int_wr_en && {{ field.name }}_sel) begin
-            {%- if field.is_hw_writable %}
-            {{ field.name }}_value <= ({{ field.name }}_in & ~{{ field.name }}_sw_mask) | (int_wr_data[{{ field.bus_msb }}:{{ field.bus_lsb }}] & {{ field.name }}_sw_mask);
-            {%- else %}
-            {{ field.name }}_value <= ({{ field.name }}_value & ~{{ field.name }}_sw_mask) | (int_wr_data[{{ field.bus_msb }}:{{ field.bus_lsb }}] & {{ field.name }}_sw_mask);
-            {%- endif %}
-        {%- endif %}
         {%- if field.is_hw_writable %}
+            {%- if field.is_sw_writable %}
+        end else if (int_wr_en && {{ field.name }}_sel) begin
+            {{ field.name }}_value <= ({{ field.name }}_in & ~{{ field.name }}_sw_mask) | (int_wr_data[{{ field.bus_msb }}:{{ field.bus_lsb }}] & {{ field.name }}_sw_mask);
+            {%- endif %}
         end else begin
             {{ field.name }}_value <= {{ field.name }}_in;
+        {%- elif field.is_sw_writable %}
+        end else begin
+            {%- for byte in range(field.bus_lsb // 8, field.bus_msb // 8 + 1) %}
+                {%- set bus_lsb = [field.bus_lsb, byte * 8] | max %}
+                {%- set bus_msb = [field.bus_msb, byte * 8 + 7] | min %}
+            if (int_wr_en && {{ field.name }}_sel && int_wr_strb[{{ byte }}]) begin
+                {{ field.name }}_value[{{ bus_msb - field.bus_lsb }}:{{ bus_lsb - field.bus_lsb }}] <= int_wr_data[{{ bus_msb }}:{{ bus_lsb }}];
+            end
+            {%- endfor %}
         {%- endif %}
         end
     end

@@ -421,6 +421,10 @@ def test_packed_narrow_registers_pass_boundary_validation(tmp_path):
             (16, 0x0, 15, 0, 15, 0, 0x0000FFFF, [(1, 0xFF), (2, 0xFF00)]), id="low-half"
         ),
         pytest.param(
+            (16, 0x0, 8, 0, 8, 0, 0x000001FF, [(1, 0xFF), (2, 0x100)]),
+            id="single-bit-upper-lane",
+        ),
+        pytest.param(
             (16, 0x2, 15, 0, 31, 16, 0xFFFF0000, [(4, 0xFF0000), (8, 0xFF000000)]),
             id="high-half",
         ),
@@ -476,18 +480,29 @@ def test_field_bus_mapping_preserves_logical_positions(field_bus_mapping):
     assert field["wstrb_cases"] == [{"be": be, "mask": mask} for be, mask in strobes]
 
 
+def _assert_target_byte_enables(content, bus_lsb, strobes):
+    expected = []
+    for be, bus_mask in strobes:
+        high = bus_mask.bit_length() - 1
+        low = (bus_mask & -bus_mask).bit_length() - 1
+        expected.append((be.bit_length() - 1, high - bus_lsb, low - bus_lsb, high, low))
+    assignments = re.findall(
+        r"if\(int_wr_en&&target_value_sel&&int_wr_strb\[(\d+)\]\)begin"
+        r"target_value_value\[(\d+):(\d+)\]<=int_wr_data\[(\d+):(\d+)\];",
+        content,
+    )
+    assert [tuple(map(int, assignment)) for assignment in assignments] == expected
+    assert "target_value_sw_mask" not in content
+
+
 def test_convert_renders_bus_lane_slices(field_bus_mapping):
     top, params = field_bus_mapping
-    address, high, low, bus_msb, bus_lsb = params[1:6]
+    address, high, low, bus_msb, bus_lsb, _, strobes = params[1:]
     content = _compact_verilog(convert(top, "{{axi4l}}_regs.v.jinja2"))
     bus_slice = f"[{bus_msb}:{bus_lsb}]"
 
     assert f"outputwire[{high - low}:0]target_value_out" in content
-    assert (
-        _assigned_expression(content, "target_value_sw_mask")
-        == f"sw_byte_mask{bus_slice}"
-    )
-    assert f"int_wr_data{bus_slice}&target_value_sw_mask" in content
+    _assert_target_byte_enables(content, bus_lsb, strobes)
     assert (
         f"local_rd_data_next{bus_slice}=local_rd_data_next{bus_slice}|target_value_value;"
     ) in content
@@ -771,11 +786,10 @@ def test_msb0_rtl_uses_normalized_bus_slices(msb0_field_mapping):
     assert (
         f"target_value_value<={expected['width']}'h{expected['reset']:x};"
     ) in content
-    assert (
-        _assigned_expression(content, "target_value_sw_mask")
-        == f"sw_byte_mask{bus_slice}"
+    _assert_target_byte_enables(
+        content, expected["bus_lsb"],
+        [(case["be"], case["mask"]) for case in expected["wstrb_cases"]],
     )
-    assert f"int_wr_data{bus_slice}&target_value_sw_mask" in content
     assert (
         f"local_rd_data_next{bus_slice}=local_rd_data_next{bus_slice}|target_value_value;"
     ) in content
