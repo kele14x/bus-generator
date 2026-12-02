@@ -493,7 +493,7 @@ def test_convert_renders_bus_lane_slices(field_bus_mapping):
     ) in content
     assert "localparamintegerADDR_WIDTH=3;" in content
     assert _assigned_expression(content, "target_value_sel") == (
-        f"(int_addr[2:2]=='h{address // 4:x})"
+        f"(int_addr[2:2]==1'h{address // 4:x})"
     )
 
 
@@ -768,7 +768,9 @@ def test_msb0_rtl_uses_normalized_bus_slices(msb0_field_mapping):
 
     assert f"outputwire[{expected['width'] - 1}:0]target_value_out" in content
     assert f"reg[{expected['width'] - 1}:0]target_value_value;" in content
-    assert f"target_value_value<='h{expected['reset']:x};" in content
+    assert (
+        f"target_value_value<={expected['width']}'h{expected['reset']:x};"
+    ) in content
     assert (
         _assigned_expression(content, "target_value_sw_mask")
         == f"sw_byte_mask{bus_slice}"
@@ -778,7 +780,7 @@ def test_msb0_rtl_uses_normalized_bus_slices(msb0_field_mapping):
         f"local_rd_data_next{bus_slice}=local_rd_data_next{bus_slice}|target_value_value;"
     ) in content
     assert _assigned_expression(content, "target_value_sel") == (
-        f"(int_addr[2:2]=='h{expected['aligned_address']:x})"
+        f"(int_addr[2:2]==1'h{expected['aligned_address']:x})"
     )
 
 
@@ -834,7 +836,7 @@ def test_single_narrow_register_keeps_byte_address_bits(tmp_path, width):
     assert "localparamintegerADDR_WIDTH=3;" in content
     assert "inputwire[2:0]s_axi_awaddr" in content
     assert "inputwire[2:0]s_axi_araddr" in content
-    assert _assigned_expression(content, "target_value_sel") == "(int_addr[2:2]=='h0)"
+    assert _assigned_expression(content, "target_value_sel") == "(int_addr[2:2]==1'h0)"
     assert "[-1:0]" not in content
 
 
@@ -1294,6 +1296,40 @@ def _assigned_expression(content, signal):
     assignments = re.findall(rf"assign{re.escape(signal)}=([^;]+);", content)
     assert len(assignments) == 1, f"Expected one continuous driver for {signal}"
     return assignments[0]
+
+
+@pytest.mark.parametrize("sw", ["r", "rw"])
+@pytest.mark.parametrize(
+    ("width", "reset", "address", "addr_width"),
+    [
+        pytest.param(1, 1, 0x0, 3, id="single-bit-minimum-address"),
+        pytest.param(8, 0xA5, 0x4, 3, id="byte-minimum-address"),
+        pytest.param(12, 0xB35, 0x3FC, 10, id="non-byte-width"),
+        pytest.param(16, 0xFFFF, 0x400, 11, id="full-halfword"),
+        pytest.param(32, 0x89ABCDEF, 0x4_0000_0000, 35, id="wide-address"),
+        pytest.param(8, 0, 0x400, 11, id="zero-reset"),
+    ],
+)
+def test_convert_sizes_field_and_address_literals(
+    tmp_path, sw, width, reset, address, addr_width
+):
+    rdl_path = tmp_path / "sized_literals.rdl"
+    rdl_path.write_text(f"""addrmap sized_literals {{
+        reg {{
+            field {{ sw = {sw}; hw = r; reset = 0x{reset:x}; }} value[{width - 1}:0];
+        }} target @ 0x{address:x};
+    }};""")
+    top = _compile(str(rdl_path))
+    (field,) = _gather(top, FieldsGatheringListener).fields
+    assert field["implements_storage"] == (sw == "rw")
+    content = _compact_verilog(convert(top, "{{axi4l}}_regs.v.jinja2"))
+
+    assignment = "<=" if field["implements_storage"] else "="
+    assert f"target_value_value{assignment}{width}'h{reset:x};" in content
+    assert _assigned_expression(content, "target_value_sel") == (
+        f"(int_addr[{addr_width - 1}:2]=={addr_width - 2}'h{address // 4:x})"
+    )
+    assert re.search(r"(?<!\d)'[sS]?[bBoOdDhH]", content) is None
 
 
 @pytest.mark.parametrize("entries", [1, 2, 3, 4])

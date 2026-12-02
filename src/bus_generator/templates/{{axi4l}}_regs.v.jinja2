@@ -348,7 +348,7 @@ module {{ top_name }}_regs (
 
     wire {{ field.name }}_sel;
 
-    assign {{ field.name }}_sel = (int_addr[{{ addr_width-1 }}:{{ addr_width_lsb }}] == 'h{{ '{:x}'.format(field.aligned_address) }});
+    assign {{ field.name }}_sel = (int_addr[{{ addr_width-1 }}:{{ addr_width_lsb }}] == {{ addr_width - addr_width_lsb }}'h{{ '{:x}'.format(field.aligned_address) }});
     {%- endfor %}
     {%- for mem in mems %}
 
@@ -408,7 +408,7 @@ module {{ top_name }}_regs (
 
     always @(posedge s_axi_aclk) begin
         if (!s_axi_aresetn) begin
-            {{ field.name }}_value <= 'h{{ '{:x}'.format(field.reset) }};
+            {{ field.name }}_value <= {{ field.width }}'h{{ '{:x}'.format(field.reset) }};
         {%- if field.is_sw_writable %}
         end else if (int_wr_en && {{ field.name }}_sel) begin
             {%- if field.is_hw_writable %}
@@ -432,7 +432,7 @@ module {{ top_name }}_regs (
     {%- else %}
 
     initial begin
-        {{ field.name }}_value = 'h{{ '{:x}'.format(field.reset) }};
+        {{ field.name }}_value = {{ field.width }}'h{{ '{:x}'.format(field.reset) }};
     end
     {%- endif %}
 
