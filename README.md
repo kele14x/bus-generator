@@ -22,9 +22,7 @@ Python 3.14 and [uv](https://docs.astral.sh/uv/). Runtime and dev dependencies a
 uv run bus-generator <input_files> -o <output_dir>
 ```
 
-By default the AXI4-Lite register block template (`axi4l`) is rendered. Select
-one or more templates by alias with `-t`. Available aliases: `axi4l`,
-`c_header`, `tb_axi4l`. Sample RDL files are in `samples/`. For example:
+By default the AXI4-Lite register block template (`axi4l`) is rendered. Select one or more templates by alias with `-t`. Available aliases: `axi4l`, `c_header`, `tb_axi4l`. Sample RDL files are in `samples/`. For example:
 
 ```bash
 uv run bus-generator samples/gpio.rdl -o out -t axi4l c_header
@@ -40,17 +38,11 @@ Each generated RAM interface uses the following contract on `s_axi_aclk`:
 4. `ram_valid` qualifies `ram_dout`; data need not remain valid afterward.
 5. Consecutive cycles with `ram_valid=1` represent consecutive responses.
 6. Zero latency is supported, including combinational `ram_valid = ram_en`.
-7. Reset flushes pending responses in both the adapter and external RAM; the
-   external RAM must not return pre-reset responses after reset.
+7. Reset flushes pending responses in both the adapter and external RAM; the external RAM must not return pre-reset responses after reset.
 
-Here `ram_` stands for the generated memory instance's signal prefix. Physical
-RAM writes are acknowledged on AXI only after their RAM response, not at issue.
+Here `ram_` stands for the generated memory instance's signal prefix. Physical RAM writes are acknowledged on AXI only after their RAM response, not at issue.
 
-RAM entry indices are derived from byte addresses relative to each memory's base.
-For minimal address logic, align the base to the next power of two of the memory
-size in bytes: three or four 32-bit entries both use a 16-byte alignment window.
-This allows synthesis to eliminate address subtraction. Other base alignments
-remain supported, with an advisory warning that can be suppressed with `-q`.
+RAM entry indices are derived from byte addresses relative to each memory's base. For minimal address logic, align the base to the next power of two of the memory size in bytes: three or four 32-bit entries both use a 16-byte alignment window. This allows synthesis to eliminate address subtraction. Other base alignments remain supported, with an advisory warning that can be suppressed with `-q`.
 
 ## Testing
 
@@ -58,19 +50,12 @@ remain supported, with an advisory warning that can be suppressed with `-q`.
 uv run pytest
 ```
 
-Simulator-marked tests select a backend through ``SIM``, which defaults to
-``icarus`` (Icarus Verilog's ``iverilog``/``vvp``). Cocotb manages installed
-simulator backends and their compiler/run commands; the selected simulator must
-be installed. ``SIM=verilator`` optionally overrides the default:
+Simulator-marked tests select a backend through `SIM`, which defaults to `icarus` (Icarus Verilog's `iverilog`/`vvp`). Cocotb manages installed simulator backends and their compiler/run commands; the selected simulator must be installed. `SIM=verilator` optionally overrides the default:
 
 ```bash
 SIM=verilator uv run pytest -m sim
 ```
 
-The full ``uv run pytest`` suite includes simulator-marked tests and defaults to
-Icarus without requiring an environment variable. Use
-``uv run pytest -m "not sim"`` for tests that do not need a simulator.
+The full `uv run pytest` suite includes simulator-marked tests and defaults to Icarus without requiring an environment variable. Use `uv run pytest -m "not sim"` for tests that do not need a simulator.
 
-Simulation tests generate fresh RTL and testbenches in their test/build
-directories. They do not require or reuse `generated/`; `make artifacts`
-maintains that directory separately for manual use.
+Simulation tests generate fresh RTL and testbenches in their test/build directories. They do not require or reuse `generated/`; `make artifacts` maintains that directory separately for manual use.
