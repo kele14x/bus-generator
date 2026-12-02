@@ -1,11 +1,7 @@
 """Generated memory-boundary checks must honor neighboring address mappings."""
 
-import os
-
 import pytest
-from test_simulation import _run_icarus, _run_questa, _run_verilator
-
-from bus_generator import main
+from sim_support import assert_tb_passed, generate_sources, run_hdl_tb
 
 pytestmark = pytest.mark.sim
 
@@ -55,16 +51,7 @@ def test_memory_boundary_testbench(tmp_path, neighbor):
         {following}
     }};
     """)
-    main([str(rdl), "-o", str(tmp_path), "-t", "axi4l", "tb_axi4l"])
+    generate_sources(rdl, tmp_path, templates=("axi4l", "tb_axi4l"))
     dut = tmp_path / f"{top}_regs.v"
-    tb = tmp_path / f"tb_{top}_regs.sv"
-    tb.write_text((tmp_path / f"tb_{top}_regs.v").read_text())
-    sim = os.environ["SIM"]
-    returncode, output = {
-        "icarus": _run_icarus,
-        "verilator": _run_verilator,
-        "questa": _run_questa,
-    }[sim](top, dut, tb, tmp_path)
-    assert returncode == 0, output
-    assert "TEST PASSED" in output, output
-    assert "TEST FAILED" not in output, output
+    tb = tmp_path / f"tb_{top}_regs.v"
+    assert_tb_passed(run_hdl_tb(top, dut, tb, tmp_path))

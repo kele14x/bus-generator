@@ -1,21 +1,13 @@
 #!/usr/bin/env python3
 """Independent AXI and hardware-port checks using explicit expected values."""
 
-import os
 import sys
 from textwrap import dedent, indent
 
 import pytest
-from test_simulation import _run_icarus, _run_questa, _run_verilator
-
-from bus_generator import main
+from sim_support import assert_tb_passed, generate_sources, run_hdl_tb
 
 pytestmark = pytest.mark.sim
-
-
-@pytest.fixture
-def simulator():
-    return os.environ["SIM"]
 
 
 _PACKED = """
@@ -76,20 +68,12 @@ _MSB0_NARROW = """
 def _generate(tmp_path, body):
     rdl = tmp_path / "narrow.rdl"
     rdl.write_text("addrmap narrow {\n" + body + "\n};\n")
-    main([str(rdl), "-o", str(tmp_path), "-t", "axi4l", "tb_axi4l"])
+    generate_sources(rdl, tmp_path, templates=("axi4l", "tb_axi4l"))
     return tmp_path / "narrow_regs.v"
 
 
-def _simulate(simulator, dut, tb, tmp_path):
-    runners = {
-        "icarus": _run_icarus,
-        "verilator": _run_verilator,
-        "questa": _run_questa,
-    }
-    returncode, output = runners[simulator]("narrow", dut, tb, tmp_path)
-    assert returncode == 0, f"{simulator} exited {returncode}:\n{output}"
-    assert "TEST PASSED" in output, f"TB did not pass:\n{output}"
-    assert "TEST FAILED" not in output, f"TB reported failures:\n{output}"
+def _simulate(dut, tb, tmp_path):
+    assert_tb_passed(run_hdl_tb("narrow", dut, tb, tmp_path))
 
 
 # Hold responses until checked; bound missing handshakes with a watchdog.
@@ -212,9 +196,7 @@ endmodule
 """
 
 
-def _directed(
-    tmp_path, simulator, body, addr_width, hardware, steps, helpers="", reset_checks=""
-):
+def _directed(tmp_path, body, addr_width, hardware, steps, helpers="", reset_checks=""):
     """hardware maps explicit port names to (width, input initial value or None)."""
     dut = _generate(tmp_path, body)
     declarations = []
@@ -239,17 +221,16 @@ def _directed(
         source = source.replace(f"@{token}@", value)
     tb = tmp_path / "directed.sv"
     tb.write_text(source)
-    _simulate(simulator, dut, tb, tmp_path)
+    _simulate(dut, tb, tmp_path)
 
 
 @pytest.mark.parametrize("with_third", [False, True], ids=["one_word", "two_words"])
-def test_packed_halfwords(tmp_path, simulator, with_third):
+def test_packed_halfwords(tmp_path, with_third):
     hardware = {"first_value_out": (16, None), "second_value_out": (16, None)}
     if with_third:
         hardware["third_value_out"] = (32, None)
     _directed(
         tmp_path,
-        simulator,
         _PACKED + (_THIRD if with_third else ""),
         3,
         hardware,
@@ -301,10 +282,9 @@ def test_packed_halfwords(tmp_path, simulator, with_third):
     )
 
 
-def test_nested_byte_array(tmp_path, simulator):
+def test_nested_byte_array(tmp_path):
     _directed(
         tmp_path,
-        simulator,
         """
         regfile {
             reg {
@@ -346,10 +326,9 @@ def test_nested_byte_array(tmp_path, simulator):
 
 @pytest.mark.parametrize("width", [8, 16, 32])
 @pytest.mark.parametrize("base", [0, 4])
-def test_unused_word_returns_slverr(tmp_path, simulator, width, base):
+def test_unused_word_returns_slverr(tmp_path, width, base):
     _directed(
         tmp_path,
-        simulator,
         f"""
         reg {{
             regwidth = {width};
@@ -373,10 +352,9 @@ def test_unused_word_returns_slverr(tmp_path, simulator, width, base):
     )
 
 
-def test_single_byte_minimum_address_width(tmp_path, simulator):
+def test_single_byte_minimum_address_width(tmp_path):
     _directed(
         tmp_path,
-        simulator,
         _SINGLE,
         3,
         {"single_byte_value_out": (8, None)},
@@ -401,10 +379,9 @@ def test_single_byte_minimum_address_width(tmp_path, simulator):
     )
 
 
-def test_unaligned_field_crosses_byte_lanes(tmp_path, simulator):
+def test_unaligned_field_crosses_byte_lanes(tmp_path):
     _directed(
         tmp_path,
-        simulator,
         """
         reg {
             regwidth = 16; accesswidth = 16;
@@ -440,10 +417,9 @@ def test_unaligned_field_crosses_byte_lanes(tmp_path, simulator):
     )
 
 
-def test_packed_readonly_writeonly(tmp_path, simulator):
+def test_packed_readonly_writeonly(tmp_path):
     _directed(
         tmp_path,
-        simulator,
         _MIXED,
         3,
         {"readonly_value_out": (16, None), "writeonly_value_out": (16, None)},
@@ -474,10 +450,9 @@ def test_packed_readonly_writeonly(tmp_path, simulator):
     )
 
 
-def test_msb0_fields(tmp_path, simulator):
+def test_msb0_fields(tmp_path):
     _directed(
         tmp_path,
-        simulator,
         _MSB0,
         3,
         {
@@ -528,10 +503,9 @@ def test_msb0_fields(tmp_path, simulator):
     )
 
 
-def test_msb0_narrow_cross_byte_field(tmp_path, simulator):
+def test_msb0_narrow_cross_byte_field(tmp_path):
     _directed(
         tmp_path,
-        simulator,
         _MSB0_NARROW,
         3,
         {"neighbor_value_out": (8, None), "shifted_value_out": (8, None)},
@@ -569,7 +543,7 @@ def test_msb0_narrow_cross_byte_field(tmp_path, simulator):
 
 
 @pytest.mark.parametrize("numbering", ["lsb0", "msb0"])
-def test_high_lane_software_hardware_merge(tmp_path, simulator, numbering):
+def test_high_lane_software_hardware_merge(tmp_path, numbering):
     body = """
         reg {
             regwidth = 16; accesswidth = 16;
@@ -584,7 +558,6 @@ def test_high_lane_software_hardware_merge(tmp_path, simulator, numbering):
         body = "msb0;\n" + body.replace("[15:0]", "[0:15]")
     _directed(
         tmp_path,
-        simulator,
         body,
         3,
         {
@@ -655,13 +628,13 @@ def test_high_lane_software_hardware_merge(tmp_path, simulator, numbering):
         pytest.param(_MSB0_NARROW, id="msb0_narrow"),
     ],
 )
-def test_generated_narrow_testbench(tmp_path, simulator, body):
+def test_generated_narrow_testbench(tmp_path, body):
     dut = _generate(tmp_path, body)
     generated = (tmp_path / "tb_narrow_regs.v").read_text()
-    # Keep generated checks intact; .sv enables SystemVerilog for Questa.
+    # Keep generated checks intact while adding the watchdog.
     tb = tmp_path / "generated_runner.sv"
     tb.write_text(generated.replace("\nendmodule", _WATCHDOG + "\nendmodule", 1))
-    _simulate(simulator, dut, tb, tmp_path)
+    _simulate(dut, tb, tmp_path)
 
 
 if __name__ == "__main__":

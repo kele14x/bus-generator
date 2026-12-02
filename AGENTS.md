@@ -25,15 +25,12 @@ A CLI that generates a Verilog AXI4-Lite CSR register block (and C header, testb
 
 ## Verification Notes
 
-The simulator policy requires an explicit selection:
+Tests select the simulator through `SIM`, defaulting to `icarus` (Icarus
+Verilog's `iverilog`/`vvp`), so `uv run pytest` does not require an environment
+variable. Cocotb manages installed simulator backends and all compiler/run
+commands; there is no custom multi-simulator support. `SIM=verilator` remains an
+optional cocotb backend override. The selected simulator must be installed;
+cocotb reports missing executables.
 
-```text
-SIM=icarus
-SIM=verilator
-SIM=questa
-```
-
-Tests read `SIM` directly from the environment without a default or aliases;
-cocotb or subprocess execution reports missing executables. The external-memory
-overlapping-read timeout was resolved by the edge-synchronous cocotb BFM refactor,
-and the full suite passes under both `SIM=icarus` and `SIM=verilator`.
+The external-memory overlapping-read timeout was resolved by the
+edge-synchronous cocotb BFM refactor.

@@ -7,9 +7,9 @@ one ``@cocotb.test`` case from this module. Cocotb owns pass/fail;
 times out.
 
 Sources are freshly generated from the sample RDL in each test's build directory.
-Select Icarus, Verilator, or Questa with ``SIM=icarus``,
-``SIM=verilator``, or ``SIM=questa``.
-``SIM`` is required and passed directly to cocotb's runner.
+``SIM`` selects the cocotb backend and defaults to Icarus (``icarus``).
+Use ``SIM=verilator`` for an optional override; cocotb manages compiler/run
+commands for the installed simulator.
 Missing simulator executables or generation failures fail rather than skip.
 """
 
@@ -18,7 +18,7 @@ import random
 import re
 import sys
 from collections import Counter, deque
-from pathlib import Path
+from functools import partial
 from types import SimpleNamespace
 
 import cocotb
@@ -31,15 +31,11 @@ from cocotb.triggers import (
     Timer,
     with_timeout,
 )
+from sim_support import SAMPLES_DIR, run_cocotb
 from systemrdl.compiler import RDLCompiler
 from systemrdl.walker import RDLWalker
 
-from bus_generator import main
 from bus_generator.bus_generator import FieldsGatheringListener, MemGatheringListener
-
-REPO_ROOT = Path(__file__).resolve().parent.parent
-TESTS_DIR = Path(__file__).resolve().parent
-SAMPLES_DIR = REPO_ROOT / "samples"
 
 DATA_WIDTH = 32
 STRB_WIDTH = DATA_WIDTH // 8
@@ -1910,49 +1906,22 @@ def _write_contract_wrapper(source, top, build_dir, *, combinational):
     return wrapper
 
 
-def _run_cocotb_test(top, testcase):
-    sim = os.environ["SIM"]
-
-    if str(TESTS_DIR) not in sys.path:
-        sys.path.insert(0, str(TESTS_DIR))
-    from cocotb_tools.runner import get_runner
-
-    runner = get_runner(sim)
-    build_dir = REPO_ROOT / "sim_build" / "stress" / top / sim / testcase
-    build_dir.mkdir(parents=True, exist_ok=True)
-    source_dir = build_dir / "sources"
-    main([str(SAMPLES_DIR / f"{top}.rdl"), "-o", str(source_dir), "-t", "axi4l"])
-    dut = source_dir / f"{top}_regs.v"
-    hdl_toplevel = f"{top}_regs"
-    sources = [str(dut)]
+def _run_cocotb_test(top, testcase, build_dir):
+    wrapper = None
     if testcase.startswith("ram_"):
-        wrapper = _write_contract_wrapper(
-            dut, top, build_dir, combinational=testcase == "ram_latency_zero"
+        wrapper = partial(
+            _write_contract_wrapper, combinational=testcase == "ram_latency_zero"
         )
-        sources.append(str(wrapper))
-        hdl_toplevel = f"stress_{top}"
-    runner.build(
-        sources=sources,
-        hdl_toplevel=hdl_toplevel,
-        build_dir=str(build_dir),
-        always=True,
+    run_cocotb(
+        rdl=SAMPLES_DIR / f"{top}.rdl",
+        top=top,
+        test_module="test_stress",
+        build_dir=build_dir,
+        testcase=testcase,
+        wrapper=wrapper,
+        extra_env={"STRESS_TOP": top},
+        seed=SEED,
     )
-
-    old_top = os.environ.get("STRESS_TOP")
-    os.environ["STRESS_TOP"] = top
-    try:
-        runner.test(
-            test_module="test_stress",
-            hdl_toplevel=hdl_toplevel,
-            testcase=testcase,
-            test_dir=str(build_dir),
-            seed=0xC0FFEE,
-        )
-    finally:
-        if old_top is None:
-            os.environ.pop("STRESS_TOP", None)
-        else:
-            os.environ["STRESS_TOP"] = old_top
 
 
 @pytest.mark.parametrize("top", ["ram", "mem_access"])
@@ -1987,16 +1956,16 @@ def test_memory_storage_is_independent(top, wstrb):
 
 @pytest.mark.sim
 @pytest.mark.parametrize("top", ["ram", "mem_access"])
-def test_memory_write_scoreboard(top):
-    _run_cocotb_test(top, "memory_write_scoreboard")
+def test_memory_write_scoreboard(top, tmp_path):
+    _run_cocotb_test(top, "memory_write_scoreboard", tmp_path)
 
 
 @pytest.mark.sim
 @pytest.mark.parametrize(
     "testcase", ["memory_read_held_data", "memory_read_valid_pulse"]
 )
-def test_memory_read_timing(testcase):
-    _run_cocotb_test("ram", testcase)
+def test_memory_read_timing(testcase, tmp_path):
+    _run_cocotb_test("ram", testcase, tmp_path)
 
 
 @pytest.mark.sim
@@ -2013,38 +1982,38 @@ def test_memory_read_timing(testcase):
         "ram_latency_one",
     ],
 )
-def test_ram_contract(top, testcase):
-    _run_cocotb_test(top, testcase)
+def test_ram_contract(top, testcase, tmp_path):
+    _run_cocotb_test(top, testcase, tmp_path)
 
 
 @pytest.mark.sim
 @pytest.mark.parametrize("top", SAMPLES)
-def test_stress_random_axi(top):
-    _run_cocotb_test(top, "stress_random_axi")
+def test_stress_random_axi(top, tmp_path):
+    _run_cocotb_test(top, "stress_random_axi", tmp_path)
 
 
 @pytest.mark.sim
 @pytest.mark.parametrize("top", SAMPLES)
-def test_stress_write_overlap(top):
-    _run_cocotb_test(top, "stress_write_overlap")
+def test_stress_write_overlap(top, tmp_path):
+    _run_cocotb_test(top, "stress_write_overlap", tmp_path)
 
 
 @pytest.mark.sim
 @pytest.mark.parametrize("top", SAMPLES)
-def test_stress_read_overlap(top):
-    _run_cocotb_test(top, "stress_read_overlap")
+def test_stress_read_overlap(top, tmp_path):
+    _run_cocotb_test(top, "stress_read_overlap", tmp_path)
 
 
 @pytest.mark.sim
 @pytest.mark.parametrize("top", SAMPLES)
-def test_read_overlap_scoreboard(top):
-    _run_cocotb_test(top, "read_overlap_scoreboard")
+def test_read_overlap_scoreboard(top, tmp_path):
+    _run_cocotb_test(top, "read_overlap_scoreboard", tmp_path)
 
 
 @pytest.mark.sim
 @pytest.mark.parametrize("top", SAMPLES)
-def test_stress_mixed_overlap(top):
-    _run_cocotb_test(top, "stress_mixed_overlap")
+def test_stress_mixed_overlap(top, tmp_path):
+    _run_cocotb_test(top, "stress_mixed_overlap", tmp_path)
 
 
 if __name__ == "__main__":

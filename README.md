@@ -58,18 +58,18 @@ remain supported, with an advisory warning that can be suppressed with `-q`.
 uv run pytest
 ```
 
-Simulator-marked tests read ``SIM`` directly from the environment without a
-default. Use ``icarus``, ``verilator``, or ``questa``; the selected simulator
-must be installed. Cocotb or subprocess execution reports missing executables.
-For example:
+Simulator-marked tests select a backend through ``SIM``, which defaults to
+``icarus`` (Icarus Verilog's ``iverilog``/``vvp``). Cocotb manages installed
+simulator backends and their compiler/run commands; the selected simulator must
+be installed. ``SIM=verilator`` optionally overrides the default:
 
 ```bash
-SIM=icarus uv run pytest -m sim
+SIM=verilator uv run pytest -m sim
 ```
 
-The full ``uv run pytest`` suite includes simulator-marked tests, so it also
-requires ``SIM``. Use ``uv run pytest -m "not sim"`` for tests that do not need a
-simulator.
+The full ``uv run pytest`` suite includes simulator-marked tests and defaults to
+Icarus without requiring an environment variable. Use
+``uv run pytest -m "not sim"`` for tests that do not need a simulator.
 
 Simulation tests generate fresh RTL and testbenches in their test/build
 directories. They do not require or reuse `generated/`; `make artifacts`

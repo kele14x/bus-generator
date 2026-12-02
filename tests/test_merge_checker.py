@@ -1,12 +1,9 @@
 """Prove the generated merge checker rejects broken DUT software masks."""
 
-import os
 import re
 
 import pytest
-from test_simulation import REPO_ROOT, _run_icarus, _run_questa, _run_verilator
-
-from bus_generator import main
+from sim_support import SAMPLES_DIR, assert_tb_passed, generate_sources, run_hdl_tb
 
 pytestmark = pytest.mark.sim
 
@@ -14,9 +11,8 @@ pytestmark = pytest.mark.sim
 @pytest.mark.parametrize("mutation", [None, "zero", "ones", "wrong_lane"])
 @pytest.mark.parametrize("layout", ["gpio", "cross_byte", "msb0", "single_bit"])
 def test_generated_merge_checker(tmp_path, layout, mutation):
-    sim = os.environ["SIM"]
     if layout == "gpio":
-        rdl = REPO_ROOT / "samples" / "gpio.rdl"
+        rdl = SAMPLES_DIR / "gpio.rdl"
         top, field, width, bus_lsb = "gpio", "data_data", 32, 0
     else:
         top, field = "merge_check", "control_value"
@@ -42,11 +38,9 @@ def test_generated_merge_checker(tmp_path, layout, mutation):
         }};
         """)
 
-    main([str(rdl), "-o", str(tmp_path), "-t", "axi4l", "tb_axi4l"])
+    generate_sources(rdl, tmp_path, templates=("axi4l", "tb_axi4l"))
     dut = tmp_path / f"{top}_regs.v"
-    # .sv also enables SystemVerilog for Questa.
-    tb = tmp_path / f"tb_{top}_regs.sv"
-    tb.write_text((tmp_path / f"tb_{top}_regs.v").read_text())
+    tb = tmp_path / f"tb_{top}_regs.v"
 
     if mutation is not None:
         if mutation == "wrong_lane":
@@ -68,16 +62,11 @@ def test_generated_merge_checker(tmp_path, layout, mutation):
         assert count == 1, "Mutation must replace exactly one DUT mask"
         dut.write_text(source)
 
-    returncode, output = {
-        "icarus": _run_icarus,
-        "verilator": _run_verilator,
-        "questa": _run_questa,
-    }[sim](top, dut, tb, tmp_path)
+    result = run_hdl_tb(top, dut, tb, tmp_path)
     if mutation is None:
-        assert returncode == 0, output
-        assert "TEST PASSED" in output, output
-        assert "TEST FAILED" not in output, output
+        assert_tb_passed(result)
     else:
+        _, output = result
         assert "software/hardware merge mismatch" in output, output
         assert "TEST FAILED" in output, output
         assert "TEST PASSED" not in output, output

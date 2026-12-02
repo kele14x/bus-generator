@@ -1,16 +1,11 @@
 #!/usr/bin/env python3
-import os
 import sys
-from pathlib import Path
 
 import cocotb
 import pytest
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, RisingEdge
-from cocotb_tools.runner import get_runner
-
-TESTS_DIR = Path(__file__).resolve().parent
-REPO_ROOT = TESTS_DIR.parent
+from sim_support import SAMPLES_DIR, run_cocotb
 
 # ---------------------------------
 # AXI Helper
@@ -230,24 +225,12 @@ async def test_ram_read(dut):
 
 
 @pytest.mark.sim
-def test_ram_regs_runner():
-    sim = os.environ["SIM"]
-
-    sources = [REPO_ROOT / "generated" / "axi4l" / "ram_regs.v"]
-    if str(TESTS_DIR) not in sys.path:
-        sys.path.insert(0, str(TESTS_DIR))
-
-    runner = get_runner(sim)
-    runner.build(
-        sources=sources,
-        hdl_toplevel="ram_regs",
-        build_dir=REPO_ROOT / "sim_build" / "ram_regs" / sim,
-        always=True,
-        waves=True,
-    )
-    runner.test(
-        hdl_toplevel="ram_regs",
+def test_ram_regs_runner(tmp_path):
+    run_cocotb(
+        rdl=SAMPLES_DIR / "ram.rdl",
+        top="ram",
         test_module="test_ram_regs",
+        build_dir=tmp_path,
         waves=True,
     )
 

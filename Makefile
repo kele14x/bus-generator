@@ -1,5 +1,6 @@
 # Makefile for bus_generator test tasks.
-# Run `make` for help or `make all SIM=<simulator>` for the full suite.
+# Run `make` for help or `make all` for the full suite (default: Icarus).
+# SIM optionally selects an installed cocotb simulator backend.
 
 PYTEST := uv run pytest
 GENERATED := generated
@@ -20,8 +21,8 @@ help:
 	@printf '\n%s\n' 'Tests'
 	@printf '  %-14s %s\n' \
 		'unit'        'Run Python-only tests; no simulator needed' \
-		'sim'         'Run simulation and stress tests (requires SIM)' \
-		'all / tests' 'Run both unit and sim (requires SIM)'
+		'sim'         'Run simulation and stress tests (default: Icarus)' \
+		'all / tests' 'Run both unit and sim (optional SIM override)'
 	@printf '\n%s\n' 'Utilities'
 	@printf '  %-14s %s\n' \
 		'artifacts'  'Generate configured samples and templates into ./generated/' \
@@ -29,12 +30,12 @@ help:
 		'help'       'Show this help (default target)'
 	@printf '\n%s\n' 'Simulator selection'
 	@printf '  %s\n' \
-		'Set SIM explicitly for sim, all, and tests.' \
-		'Supported: icarus, verilator, questa'
+		'SIM is optional; defaults to icarus (iverilog/vvp).' \
+		'Cocotb manages installed backends; SIM=verilator overrides the default.'
 	@printf '\n%s\n' 'Examples'
 	@printf '  %s\n' \
 		'make unit' \
-		'make sim SIM=icarus' \
+		'make sim' \
 		'make all SIM=verilator'
 	@printf '\n'
 

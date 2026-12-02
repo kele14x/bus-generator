@@ -26,5 +26,5 @@ dev = [
 
 [tool.pytest.ini_options]
 markers = [
-    "sim: RTL simulation tests (slow; require SIM=icarus, SIM=verilator, or SIM=questa)",
+    "sim: RTL simulation tests (slow; default Icarus, optional SIM override)",
 ]

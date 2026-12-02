@@ -1,18 +1,12 @@
 #!/usr/bin/env python3
 import os
 import sys
-from pathlib import Path
 
 import cocotb
 import pytest
 from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, FallingEdge, ReadOnly, RisingEdge
-from cocotb_tools.runner import get_runner
-
-from bus_generator import main
-
-TESTS_DIR = Path(__file__).resolve().parent
-REPO_ROOT = TESTS_DIR.parent
+from sim_support import run_cocotb
 
 
 @cocotb.test(timeout_time=10, timeout_unit="us")
@@ -202,12 +196,8 @@ async def test_ram_address(dut):
         pytest.param(3, 0x4, id="three-entries"),
     ],
 )
-def test_ram_address_runner(entries, base):
-    sim = os.environ["SIM"]
-    runner = get_runner(sim)
-    build_dir = REPO_ROOT / "sim_build" / "ram_address" / sim / f"{entries}_{base:x}"
-    build_dir.mkdir(parents=True, exist_ok=True)
-    rdl = build_dir / "ram_address.rdl"
+def test_ram_address_runner(entries, base, tmp_path):
+    rdl = tmp_path / "ram_address.rdl"
     rdl.write_text(f"""addrmap ram_address {{
     external mem {{
         mementries = {entries};
@@ -216,20 +206,11 @@ def test_ram_address_runner(entries, base):
     }} ram0 @ 0x{base:x};
 }};
 """)
-    main([str(rdl), "-o", str(build_dir), "-t", "axi4l"])
-    if str(TESTS_DIR) not in sys.path:
-        sys.path.insert(0, str(TESTS_DIR))
-    runner.build(
-        sources=[build_dir / "ram_address_regs.v"],
-        hdl_toplevel="ram_address_regs",
-        build_dir=build_dir,
-        always=True,
-        waves=True,
-    )
-    runner.test(
-        hdl_toplevel="ram_address_regs",
+    run_cocotb(
+        rdl=rdl,
+        top="ram_address",
         test_module="test_ram_address",
-        test_dir=build_dir,
+        build_dir=tmp_path,
         extra_env={"RAM_ENTRIES": str(entries), "RAM_BASE": str(base)},
         waves=True,
     )
