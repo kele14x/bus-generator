@@ -1616,6 +1616,42 @@ async def ram_tag_fifo_delayed(dut):
     assert len(bench.latencies) > 1 and max(bench.latencies) > 6
 
 
+@cocotb.test(timeout_time=100, timeout_unit="us")
+async def ram_long_latency(dut):
+    bench = RamContractBench(dut, latency=(1, 1))
+    await bench.reset()
+    bench.bready = bench.rready = True
+    mem = _rw_memory(bench)
+    name, addr = mem["name"], mem["address"]
+    bench.memories[name].hold = True
+
+    issued = [
+        await bench.issue(False, addr),
+        await bench.issue(True, addr, 0x12345678),
+        await bench.issue(False, addr),
+        await bench.issue(True, addr + 4, 0x89ABCDEF),
+    ]
+    pending_read = bench.submit(False, addr + 4)
+    pending_write = bench.submit(True, addr, 0xFEDCBA98, 0xA)
+    await bench.until(
+        lambda: pending_read["accepted"] == {"ar"}
+        and pending_write["accepted"] == {"aw", "w"},
+        "AXI to accept requests while RAM credits are exhausted",
+    )
+
+    hold_cycles = 64
+    for _ in range(hold_cycles):
+        await bench.step()
+    assert list(bench.tags[name]) == issued
+    assert bench.cover["raw_responses"] == bench.retired == 0
+    assert not pending_read["issued"] and not pending_write["issued"]
+
+    await bench.drain()
+    assert bench.retired == 6 and max(bench.latencies) >= hold_cycles
+    assert pending_read["issued"] and pending_write["issued"]
+    assert pending_read["result"] == 0x89ABCDEF
+
+
 async def _delayed_switch(bench, source, operation):
     write = operation[0]
     ch, other = ("w", "r") if write else ("r", "w")
@@ -2186,6 +2222,7 @@ def test_memory_read_timing(testcase, tmp_path):
     "testcase",
     [
         "ram_tag_fifo_delayed",
+        "ram_long_latency",
         "ram_block_switching",
         "ram_split_ports",
         "ram_memory_round_robin",
