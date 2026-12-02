@@ -1,0 +1,389 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="Electron" compressed="false">
+  <diagram id="datapath" name="01 · AXI datapath">
+    <mxGraphModel dx="1440" dy="970" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1500" pageHeight="980" background="#FFFFFF">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="header-rule" value="" style="strokeColor=none;fillColor=#142C40;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="42" y="29" width="1416" height="3" as="geometry" />
+        </mxCell>
+        <mxCell id="header-kicker" value="BUS GENERATOR  /  GENERATED RTL" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=13;fontColor=#4C6577;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="42" y="42" width="740" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="header-title" value="AXI4-Lite register block" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=34;fontColor=#142C40;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="42" y="68" width="1280" height="43" as="geometry" />
+        </mxCell>
+        <mxCell id="header-subtitle" value="Independent read and write engines share local register fields and optional external RAM ports." style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=15;fontColor=#4C6577;fontStyle=0;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="42" y="112" width="1280" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="header-page" value="01  /  02" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=13;fontColor=#4C6577;fontStyle=1;align=right;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1300" y="42" width="158" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="rtl-boundary" value="" style="rounded=1;arcSize=4;fillColor=#F5F8FB;strokeColor=#C6D4DF;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="217" y="151" width="1062" height="644" as="geometry" />
+        </mxCell>
+        <mxCell id="module-label" value="GENERATED MODULE  ·  &amp;lt;top&amp;gt;_regs" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=14;fontColor=#142C40;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="242" y="161" width="750" height="23" as="geometry" />
+        </mxCell>
+        <mxCell id="module-rule" value="" style="strokeColor=none;fillColor=#C6D4DF;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="242" y="189" width="1011" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="axi-io-label" value="AXI MANAGER" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#4C6577;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="42" y="201" width="168" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="ingress-label" value="REQUEST FIFOS" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#4C6577;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="255" y="201" width="168" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="issue-label" value="ISSUE SLOTS" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#4C6577;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="467" y="201" width="168" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="decode-label" value="DECODE / ISSUE GATE" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#4C6577;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="676" y="201" width="168" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="target-label" value="TARGETS" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#4C6577;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="972" y="201" width="168" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="external-label" value="EXTERNAL LOGIC" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#4C6577;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1310" y="201" width="168" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="aw-io" value="&lt;b style=&quot;font-size:16px&quot;&gt;AW&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;AWADDR&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EAF2FE;strokeColor=#7EA5DA;strokeWidth=1.3;fontColor=#265D9F;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="42" y="233" width="142" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="w-io" value="&lt;b style=&quot;font-size:16px&quot;&gt;W&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;WDATA · WSTRB&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EAF2FE;strokeColor=#7EA5DA;strokeWidth=1.3;fontColor=#265D9F;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="42" y="301" width="142" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="ar-io" value="&lt;b style=&quot;font-size:16px&quot;&gt;AR&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;ARADDR&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E7F6F2;strokeColor=#7CB8AA;strokeWidth=1.3;fontColor=#1A7465;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="42" y="436" width="142" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="b-io" value="&lt;b style=&quot;font-size:16px&quot;&gt;B&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;BRESP&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EAF2FE;strokeColor=#7EA5DA;strokeWidth=1.3;fontColor=#265D9F;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="42" y="604" width="142" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="r-io" value="&lt;b style=&quot;font-size:16px&quot;&gt;R&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;RDATA · RRESP&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E7F6F2;strokeColor=#7CB8AA;strokeWidth=1.3;fontColor=#1A7465;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="42" y="679" width="142" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="aw" value="&lt;b style=&quot;font-size:16px&quot;&gt;AW FIFO&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;2 × address&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EAF2FE;strokeColor=#7EA5DA;strokeWidth=1.3;fontColor=#265D9F;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="255" y="233" width="151" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="w" value="&lt;b style=&quot;font-size:16px&quot;&gt;W FIFO&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;2 × data + strobes&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EAF2FE;strokeColor=#7EA5DA;strokeWidth=1.3;fontColor=#265D9F;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="255" y="301" width="151" height="48" as="geometry" />
+        </mxCell>
+        <mxCell id="ar" value="&lt;b style=&quot;font-size:16px&quot;&gt;AR FIFO&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;2 × address&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E7F6F2;strokeColor=#7CB8AA;strokeWidth=1.3;fontColor=#1A7465;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="255" y="436" width="151" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="wr-slot" value="&lt;b style=&quot;font-size:16px&quot;&gt;Write issue slot&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;1 × addr/data/strb&lt;br&gt;AW + W pop together&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EAF2FE;strokeColor=#7EA5DA;strokeWidth=1.3;fontColor=#265D9F;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="467" y="246" width="158" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="rd-slot" value="&lt;b style=&quot;font-size:16px&quot;&gt;Read issue slot&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;1 × address&lt;br&gt;Independent AR pop&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E7F6F2;strokeColor=#7CB8AA;strokeWidth=1.3;fontColor=#1A7465;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="467" y="427" width="158" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="wr-gate" value="&lt;b style=&quot;font-size:16px&quot;&gt;Write decode + gate&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;Writable fields / RAM ranges&lt;br&gt;B credit + target lock&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EAF2FE;strokeColor=#7EA5DA;strokeWidth=1.3;fontColor=#265D9F;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="676" y="246" width="202" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="rd-gate" value="&lt;b style=&quot;font-size:16px&quot;&gt;Read decode + gate&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;Readable fields / RAM ranges&lt;br&gt;R credit + target lock&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E7F6F2;strokeColor=#7CB8AA;strokeWidth=1.3;fontColor=#1A7465;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="676" y="427" width="202" height="78" as="geometry" />
+        </mxCell>
+        <mxCell id="csr" value="&lt;b style=&quot;font-size:16px&quot;&gt;Local CSR path&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;WSTRB-gated field updates&lt;br&gt;Field slices form the read word&lt;br&gt;Registered ACK / data / error&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#C6D4DF;strokeWidth=1.3;fontColor=#142C40;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="972" y="232" width="230" height="125" as="geometry" />
+        </mxCell>
+        <mxCell id="ram" value="&lt;b style=&quot;font-size:16px&quot;&gt;RAM adapter × N&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;Arbitrate R/W per memory&lt;br&gt;Track read/write tags&lt;br&gt;Registered ACK / read data&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF4E4;strokeColor=#D8AE72;strokeWidth=1.3;fontColor=#875718;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="972" y="410" width="230" height="113" as="geometry" />
+        </mxCell>
+        <mxCell id="hw" value="&lt;b style=&quot;font-size:16px&quot;&gt;CSR field I/O&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;field_in&lt;br&gt;field_out&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#C6D4DF;strokeWidth=1.3;fontColor=#142C40;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="1310" y="246" width="148" height="101" as="geometry" />
+        </mxCell>
+        <mxCell id="ram-io" value="&lt;b style=&quot;font-size:16px&quot;&gt;External RAM&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;addr / en / we&lt;br&gt;din / be&lt;br&gt;valid / dout&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF4E4;strokeColor=#D8AE72;strokeWidth=1.3;fontColor=#875718;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="1310" y="410" width="148" height="113" as="geometry" />
+        </mxCell>
+        <mxCell id="return-label" value="REGISTERED TARGET RESPONSES  /  RETURN TO AXI" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#4C6577;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="520" y="565" width="420" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="return-rule" value="" style="strokeColor=none;fillColor=#C6D4DF;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="520" y="593" width="682" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="merge" value="&lt;b style=&quot;font-size:16px&quot;&gt;Response merge&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;ACKs ORed per direction&lt;br&gt;Read data qualified by ACK&lt;br&gt;Error from the local path only&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#C6D4DF;strokeWidth=1.3;fontColor=#142C40;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="972" y="604" width="230" height="131" as="geometry" />
+        </mxCell>
+        <mxCell id="b-fifo" value="&lt;b style=&quot;font-size:16px&quot;&gt;B response FIFO&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;2 × error bit&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EAF2FE;strokeColor=#7EA5DA;strokeWidth=1.3;fontColor=#265D9F;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="520" y="604" width="260" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="r-fifo" value="&lt;b style=&quot;font-size:16px&quot;&gt;R response FIFO&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;2 × data + error bit&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E7F6F2;strokeColor=#7CB8AA;strokeWidth=1.3;fontColor=#1A7465;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="520" y="679" width="260" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="status-note" value="B/R retire on VALID ∧ READY. The error bit maps to OKAY (00) or SLVERR (10)." style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=13;fontColor=#4C6577;fontStyle=0;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="520" y="746" width="682" height="27" as="geometry" />
+        </mxCell>
+        <mxCell id="request-note" value="&lt;b style=&quot;font-size:16px&quot;&gt;Front-end handshakes&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;AW/W/AR accept on VALID ∧ READY. READY depends only on&lt;br&gt;that FIFO’s occupancy. The write slot pairs oldest AW and W.&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#C6D4DF;strokeWidth=1.3;fontColor=#142C40;fontFamily=Helvetica;fontSize=13;align=left;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="42" y="820" width="435" height="88" as="geometry" />
+        </mxCell>
+        <mxCell id="ordering-note" value="&lt;b style=&quot;font-size:16px&quot;&gt;Independent B/R credit and target lock&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;Per direction: at most 2 issued but unretired requests.&lt;br&gt;A B/R handshake frees credit for same-cycle issue.&lt;br&gt;A new target waits for pending ACKs, not AXI retirement.&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F0EDFA;strokeColor=#AA9BCF;strokeWidth=1.3;fontColor=#654B95;fontFamily=Helvetica;fontSize=13;align=left;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="495" y="820" width="513" height="88" as="geometry" />
+        </mxCell>
+        <mxCell id="local-note" value="&lt;b style=&quot;font-size:16px&quot;&gt;Local fallback&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;Unmapped or disallowed access returns SLVERR.&lt;br&gt;Zero WSTRB to writable RAM is a local OKAY (no RAM command).&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#C6D4DF;strokeWidth=1.3;fontColor=#142C40;fontFamily=Helvetica;fontSize=13;align=left;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="1026" y="820" width="432" height="88" as="geometry" />
+        </mxCell>
+        <mxCell id="footer-rule" value="" style="strokeColor=none;fillColor=#C6D4DF;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="42" y="930" width="1416" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="footer-text" value="RTL source: AXI4-Lite register template  ·  One clock (s_axi_aclk)  ·  Synchronous active-low reset (s_axi_aresetn)  ·  AXI data: 32 bits" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#4C6577;fontStyle=0;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="42" y="937" width="1416" height="23" as="geometry" />
+        </mxCell>
+        <mxCell id="aw-accept" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#265D9F;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.500000;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.500000;entryDx=0;entryDy=0;" edge="1" parent="1" source="aw-io" target="aw">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="w-accept" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#265D9F;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.500000;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.500000;entryDx=0;entryDy=0;" edge="1" parent="1" source="w-io" target="w">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ar-accept" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#1A7465;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.500000;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.500000;entryDx=0;entryDy=0;" edge="1" parent="1" source="ar-io" target="ar">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="pair-address" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#265D9F;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.500000;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.266667;entryDx=0;entryDy=0;" edge="1" parent="1" source="aw" target="wr-slot">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="435" y="257" />
+              <mxPoint x="435" y="270" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pair-payload" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#265D9F;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.500000;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.722222;entryDx=0;entryDy=0;" edge="1" parent="1" source="w" target="wr-slot">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="445" y="325" />
+              <mxPoint x="445" y="311" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="load-read" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#1A7465;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.500000;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.500000;entryDx=0;entryDy=0;" edge="1" parent="1" source="ar" target="rd-slot">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="decode-wr" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#265D9F;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.500000;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.500000;entryDx=0;entryDy=0;" edge="1" parent="1" source="wr-slot" target="wr-gate">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="decode-rd" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#1A7465;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.500000;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.500000;entryDx=0;entryDy=0;" edge="1" parent="1" source="rd-slot" target="rd-gate">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="write-csr" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#265D9F;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.288889;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.320000;entryDx=0;entryDy=0;" edge="1" parent="1" source="wr-gate" target="csr">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="write-ram" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#265D9F;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.800000;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.176991;entryDx=0;entryDy=0;" edge="1" parent="1" source="wr-gate" target="ram">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="917" y="318" />
+              <mxPoint x="917" y="430" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="read-csr" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#1A7465;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.307692;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.808000;entryDx=0;entryDy=0;jumpStyle=arc;jumpSize=9;" edge="1" parent="1" source="rd-gate" target="csr">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="938" y="451" />
+              <mxPoint x="938" y="333" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="read-ram" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#1A7465;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.679487;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.619469;entryDx=0;entryDy=0;" edge="1" parent="1" source="rd-gate" target="ram">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="hw-in" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#4C6577;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=0.000000;exitY=0.237624;exitDx=0;exitDy=0;entryX=1.000000;entryY=0.304000;entryDx=0;entryDy=0;" edge="1" parent="1" source="hw" target="csr">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="hw-out" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#4C6577;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.720000;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.752475;entryDx=0;entryDy=0;" edge="1" parent="1" source="csr" target="hw">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ram-command" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#875718;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.309735;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.309735;entryDx=0;entryDy=0;" edge="1" parent="1" source="ram" target="ram-io">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ram-return" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#875718;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=0.000000;exitY=0.699115;exitDx=0;exitDy=0;entryX=1.000000;entryY=0.699115;entryDx=0;entryDy=0;" edge="1" parent="1" source="ram-io" target="ram">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="csr-response" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#4C6577;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=0.817391;exitY=1.000000;exitDx=0;exitDy=0;entryX=1.000000;entryY=0.488550;entryDx=0;entryDy=0;" edge="1" parent="1" source="csr" target="merge">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1160" y="376" />
+              <mxPoint x="1236" y="376" />
+              <mxPoint x="1236" y="668" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ram-response" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#875718;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=0.500000;exitY=1.000000;exitDx=0;exitDy=0;entryX=0.500000;entryY=0.000000;entryDx=0;entryDy=0;" edge="1" parent="1" source="ram" target="merge">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="b-result" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#265D9F;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=0.000000;exitY=0.213740;exitDx=0;exitDy=0;entryX=1.000000;entryY=0.500000;entryDx=0;entryDy=0;" edge="1" parent="1" source="merge" target="b-fifo">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="r-result" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#1A7465;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=0.000000;exitY=0.786260;exitDx=0;exitDy=0;entryX=1.000000;entryY=0.500000;entryDx=0;entryDy=0;" edge="1" parent="1" source="merge" target="r-fifo">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="send-b" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#265D9F;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=0.000000;exitY=0.500000;exitDx=0;exitDy=0;entryX=1.000000;entryY=0.500000;entryDx=0;entryDy=0;" edge="1" parent="1" source="b-fifo" target="b-io">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="send-r" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#1A7465;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=0.000000;exitY=0.500000;exitDx=0;exitDy=0;entryX=1.000000;entryY=0.500000;entryDx=0;entryDy=0;" edge="1" parent="1" source="r-fifo" target="r-io">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="aw-w-annotation" value="Independent acceptance" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#4C6577;fontStyle=0;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="263" y="358" width="176" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="ack-err-annotation" value="wr_ack · wr_err" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#265D9F;fontStyle=0;align=center;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="800" y="605" width="145" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="ack-data-annotation" value="rd_ack · rd_data · rd_err" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#1A7465;fontStyle=0;align=center;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="789" y="680" width="165" height="21" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="adapter" name="02 · External RAM adapter">
+    <mxGraphModel dx="1440" dy="970" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1500" pageHeight="980" background="#FFFFFF">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="header-rule" value="" style="strokeColor=none;fillColor=#142C40;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="42" y="29" width="1416" height="3" as="geometry" />
+        </mxCell>
+        <mxCell id="header-kicker" value="BUS GENERATOR  /  GENERATED RTL" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=13;fontColor=#4C6577;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="42" y="42" width="740" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="header-title" value="External RAM adapter" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=34;fontColor=#142C40;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="42" y="68" width="1280" height="43" as="geometry" />
+        </mxCell>
+        <mxCell id="header-subtitle" value="One adapter per RDL memory. Read and write requests share a single command port." style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=15;fontColor=#4C6577;fontStyle=0;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="42" y="112" width="1280" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="header-page" value="02  /  02" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=13;fontColor=#4C6577;fontStyle=1;align=right;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1300" y="42" width="158" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="adapter-boundary" value="" style="rounded=1;arcSize=4;fillColor=#F5F8FB;strokeColor=#C6D4DF;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="42" y="154" width="1194" height="642" as="geometry" />
+        </mxCell>
+        <mxCell id="module-label" value="INSIDE GENERATED MODULE  ·  ONE INSTANCE PER MEMORY" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=14;fontColor=#142C40;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="68" y="164" width="1000" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="module-rule" value="" style="strokeColor=none;fillColor=#C6D4DF;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="68" y="193" width="1142" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="req-label" value="FROM ISSUE GATES" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#4C6577;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="82" y="214" width="210" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="cmd-label" value="COMMAND PATH" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#875718;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="377" y="214" width="500" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="external-label" value="EXTERNAL LOGIC" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#4C6577;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1294" y="214" width="164" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="wr-req" value="&lt;b style=&quot;font-size:16px&quot;&gt;Write request&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;wr_req · addr · data · strb&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EAF2FE;strokeColor=#7EA5DA;strokeWidth=1.3;fontColor=#265D9F;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="82" y="253" width="204" height="63" as="geometry" />
+        </mxCell>
+        <mxCell id="rd-req" value="&lt;b style=&quot;font-size:16px&quot;&gt;Read request&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;rd_req · addr&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E7F6F2;strokeColor=#7CB8AA;strokeWidth=1.3;fontColor=#1A7465;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="82" y="348" width="204" height="63" as="geometry" />
+        </mxCell>
+        <mxCell id="arbiter" value="&lt;b style=&quot;font-size:16px&quot;&gt;Read/write arbiter&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;At most one grant per cycle&lt;br&gt;Prefer read after reset;&lt;br&gt;then favor the opposite of&lt;br&gt;the last granted direction.&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF4E4;strokeColor=#D8AE72;strokeWidth=1.3;fontColor=#875718;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="377" y="251" width="234" height="162" as="geometry" />
+        </mxCell>
+        <mxCell id="port" value="&lt;b style=&quot;font-size:16px&quot;&gt;RAM command formatter&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;addr = word index (addr − base)&lt;br&gt;en = rd_grant OR wr_grant&lt;br&gt;we = wr_grant&lt;br&gt;din = write data; be = WSTRB on writes&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF4E4;strokeColor=#D8AE72;strokeWidth=1.3;fontColor=#875718;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="922" y="251" width="258" height="162" as="geometry" />
+        </mxCell>
+        <mxCell id="ram-io" value="&lt;b style=&quot;font-size:16px&quot;&gt;External RAM&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;One in-order valid&lt;br&gt;per command,&lt;br&gt;including writes.&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF4E4;strokeColor=#D8AE72;strokeWidth=1.3;fontColor=#875718;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="1294" y="251" width="164" height="162" as="geometry" />
+        </mxCell>
+        <mxCell id="return-label" value="COMPLETION PATH  /  IN COMMAND ORDER" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#875718;fontStyle=1;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="443" y="482" width="263" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="return-rule" value="" style="strokeColor=none;fillColor=#C6D4DF;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="377" y="508" width="803" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="tag-fifo" value="&lt;b style=&quot;font-size:16px&quot;&gt;Read/write tag FIFO&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;4 × we bits&lt;br&gt;Enqueue on en unless bypass&lt;br&gt;Dequeue on valid when nonempty&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F0EDFA;strokeColor=#AA9BCF;strokeWidth=1.3;fontColor=#654B95;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="377" y="541" width="234" height="123" as="geometry" />
+        </mxCell>
+        <mxCell id="classify" value="&lt;b style=&quot;font-size:16px&quot;&gt;Completion decode&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;valid with queued tag or en&lt;br&gt;we = oldest tag, or current&lt;br&gt;we when the FIFO is empty&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF4E4;strokeColor=#D8AE72;strokeWidth=1.3;fontColor=#875718;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="673" y="541" width="187" height="123" as="geometry" />
+        </mxCell>
+        <mxCell id="register" value="&lt;b style=&quot;font-size:16px&quot;&gt;Registered response&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;Assert rd_ack or wr_ack&lt;br&gt;On read: capture dout as rd_data&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFF4E4;strokeColor=#D8AE72;strokeWidth=1.3;fontColor=#875718;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="922" y="541" width="258" height="123" as="geometry" />
+        </mxCell>
+        <mxCell id="output" value="&lt;b style=&quot;font-size:16px&quot;&gt;To response merge&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;rd_ack · rd_data · wr_ack&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#C6D4DF;strokeWidth=1.3;fontColor=#142C40;fontFamily=Helvetica;fontSize=13;align=center;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="922" y="714" width="258" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="bypass-note" value="&lt;b style=&quot;font-size:16px&quot;&gt;Same-cycle completion&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;If the tag FIFO is empty and en and valid coincide, use the current we as the tag.&lt;br&gt;The request completes without writing a FIFO entry.&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F0EDFA;strokeColor=#AA9BCF;strokeWidth=1.3;fontColor=#654B95;fontFamily=Helvetica;fontSize=13;align=left;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="42" y="820" width="682" height="88" as="geometry" />
+        </mxCell>
+        <mxCell id="concurrency-note" value="&lt;b style=&quot;font-size:16px&quot;&gt;What can overlap?&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:13px&quot;&gt;Two requests per AXI direction may be outstanding. CSR and RAM traffic can overlap across&lt;br&gt;directions; only simultaneous commands for the same RAM port need arbitration.&lt;/span&gt;" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#C6D4DF;strokeWidth=1.3;fontColor=#142C40;fontFamily=Helvetica;fontSize=13;align=left;verticalAlign=middle;spacingLeft=11;spacingRight=11;" vertex="1" parent="1">
+          <mxGeometry x="742" y="820" width="716" height="88" as="geometry" />
+        </mxCell>
+        <mxCell id="footer-rule" value="" style="strokeColor=none;fillColor=#C6D4DF;connectable=0;" vertex="1" parent="1">
+          <mxGeometry x="42" y="930" width="1416" height="1" as="geometry" />
+        </mxCell>
+        <mxCell id="footer-text" value="RTL source: AXI4-Lite register template  ·  Memory adapters and response merge  ·  No native RAM response error signal" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#4C6577;fontStyle=0;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="42" y="937" width="1416" height="23" as="geometry" />
+        </mxCell>
+        <mxCell id="select-write" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#265D9F;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.500000;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.206790;entryDx=0;entryDy=0;" edge="1" parent="1" source="wr-req" target="arbiter">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="select-read" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#1A7465;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.500000;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.793210;entryDx=0;entryDy=0;" edge="1" parent="1" source="rd-req" target="arbiter">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="selected-command" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#875718;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.500000;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.500000;entryDx=0;entryDy=0;" edge="1" parent="1" source="arbiter" target="port">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="send-command" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#875718;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.500000;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.500000;entryDx=0;entryDy=0;" edge="1" parent="1" source="port" target="ram-io">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="enqueue" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#654B95;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=0.205128;exitY=1.000000;exitDx=0;exitDy=0;entryX=0.205128;entryY=0.000000;entryDx=0;entryDy=0;" edge="1" parent="1" source="arbiter" target="tag-fifo">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="bypass" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#654B95;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.820988;exitDx=0;exitDy=0;entryX=0.240642;entryY=0.000000;entryDx=0;entryDy=0;dashed=1;dashPattern=4 4;" edge="1" parent="1" source="arbiter" target="classify">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="718" y="384" />
+              <mxPoint x="718" y="541" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="oldest-tag" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#654B95;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.500000;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.500000;entryDx=0;entryDy=0;" edge="1" parent="1" source="tag-fifo" target="classify">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ram-valid" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#875718;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=0.237805;exitY=1.000000;exitDx=0;exitDy=0;entryX=0.705882;entryY=0.000000;entryDx=0;entryDy=0;" edge="1" parent="1" source="ram-io" target="classify">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1333" y="461" />
+              <mxPoint x="805" y="461" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ram-dout" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#875718;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=0.768293;exitY=1.000000;exitDx=0;exitDy=0;entryX=1.000000;entryY=0.691057;entryDx=0;entryDy=0;" edge="1" parent="1" source="ram-io" target="register">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1420" y="626" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="done" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#875718;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=1.000000;exitY=0.500000;exitDx=0;exitDy=0;entryX=0.000000;entryY=0.500000;entryDx=0;entryDy=0;" edge="1" parent="1" source="classify" target="register">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="respond" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;html=1;jettySize=auto;strokeColor=#4C6577;strokeWidth=1.9;endArrow=blockThin;endFill=1;endSize=7;exitX=0.500000;exitY=1.000000;exitDx=0;exitDy=0;entryX=0.500000;entryY=0.000000;entryDx=0;entryDy=0;" edge="1" parent="1" source="register" target="output">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="grant-annotation" value="granted direction + payload" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#875718;fontStyle=0;align=center;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="628" y="305" width="270" height="21" as="geometry" />
+        </mxCell>
+        <mxCell id="cmd-annotation" value="addr · en · we" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#875718;fontStyle=0;align=center;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1188" y="303" width="98" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="cmd-data-annotation" value="din · be" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#875718;fontStyle=0;align=center;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1188" y="338" width="98" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="enqueue-annotation" value="en · we → tag" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#654B95;fontStyle=0;align=left;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="438" y="436" width="152" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="bypass-annotation" value="en · we (empty FIFO)" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#654B95;fontStyle=0;align=right;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="518" y="426" width="191" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="valid-annotation" value="valid (read or write)" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#875718;fontStyle=0;align=center;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="972" y="435" width="178" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="dout-annotation" value="dout (read)" style="text;html=1;whiteSpace=wrap;rounded=0;strokeColor=none;fillColor=none;fontFamily=Helvetica;fontSize=12;fontColor=#875718;fontStyle=0;align=center;verticalAlign=middle;spacing=0;" vertex="1" parent="1">
+          <mxGeometry x="1246" y="600" width="118" height="22" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
