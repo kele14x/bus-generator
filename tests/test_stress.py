@@ -2014,6 +2014,37 @@ async def _latency_contract(dut, *, combinational):
 
 
 @cocotb.test(timeout_time=100, timeout_unit="us")
+async def ram_csr_overlap(dut):
+    bench = RamContractBench(dut, combinational=True)
+    await bench.reset()
+    csr = next(
+        addr
+        for addr, reg in bench.reference.regs.items()
+        if reg["read_mask"] == reg["write_mask"] == DATA_MASK
+    )
+    ram = _rw_memory(bench)["address"]
+    await bench.issue(True, csr, 0x12345678)
+    await bench.issue(True, ram, 0x89ABCDEF)
+    await bench.drain()
+
+    for read_addr, write_addr, data, strb, expected in (
+        (csr, ram, 0x76543210, 0x5, 0x12345678),
+        (ram, csr, 0xFEDCBA98, 0xA, 0x8954CD10),
+    ):
+        before = bench.cover["parallel_ack"]
+        read = bench.submit(False, read_addr)
+        write = bench.submit(True, write_addr, data, strb)
+        await bench.drain()
+        assert read["cycle"] == write["cycle"]
+        assert bench.cover["parallel_ack"] == before + 1
+        assert (read["resp"], read["result"], write["resp"]) == (0, expected, 0)
+
+    readback = await bench.issue(False, csr)
+    await bench.drain()
+    assert (readback["resp"], readback["result"]) == (0, 0xFE34BA78)
+
+
+@cocotb.test(timeout_time=100, timeout_unit="us")
 async def ram_latency_zero(dut):
     await _latency_contract(dut, combinational=True)
 
@@ -2090,7 +2121,8 @@ def _run_cocotb_test(top, testcase, build_dir):
     wrapper = None
     if testcase.startswith("ram_"):
         wrapper = partial(
-            _write_contract_wrapper, combinational=testcase == "ram_latency_zero"
+            _write_contract_wrapper,
+            combinational=testcase in ("ram_latency_zero", "ram_csr_overlap"),
         )
     run_cocotb(
         rdl=SAMPLES_DIR / f"{top}.rdl",
@@ -2166,6 +2198,11 @@ def test_memory_read_timing(testcase, tmp_path):
 )
 def test_ram_contract(top, testcase, tmp_path):
     _run_cocotb_test(top, testcase, tmp_path)
+
+
+@pytest.mark.sim
+def test_ram_csr_overlap(tmp_path):
+    _run_cocotb_test("ram", "ram_csr_overlap", tmp_path)
 
 
 @pytest.mark.sim

@@ -119,11 +119,13 @@ module {{ top_name }}_regs (
 
     // Each response channel stays with its target until all registered ACKs are captured.
     {%- for direction, channel in (("wr", "b"), ("rd", "r")) %}
+
     assign int_{{ direction }}_idle = ({{ channel }}_wait_ack == 2'd0);
     assign int_{{ direction }}_req  = int_{{ direction }}_valid && {{ channel }}_credit &&
                          (int_{{ direction }}_idle || (int_{{ direction }}_target == int_{{ direction }}_active_target));
-    assign local_{{ direction }}_en = int_{{ direction }}_req && int_{{ direction }}_target[0];
     assign int_{{ direction }}_en   = local_{{ direction }}_en{% for mem in mems %} || {{ mem.name }}_{{ direction }}_grant{% endfor %};
+
+    assign local_{{ direction }}_en = int_{{ direction }}_req && int_{{ direction }}_target[0];
 
     always @(posedge s_axi_aclk) begin
         if (!s_axi_aresetn) begin
