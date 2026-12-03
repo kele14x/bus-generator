@@ -42,11 +42,13 @@ Each generated RAM port accepts at most one request per cycle. When an eligible 
 2. Every request, including writes, produces exactly one response.
 3. Responses arrive in request order, at most one per clock.
 4. `ram_valid` qualifies `ram_dout`; data need not remain valid afterward.
-5. Consecutive cycles with `ram_valid=1` represent consecutive responses.
-6. Zero latency is supported, including combinational `ram_valid = ram_en`.
+5. Consecutive cycles with `ram_valid=1` represent consecutive responses; for zero-latency RAMs with `ram_valid` tied high, idle cycles are ignored.
+6. Zero latency is supported, including combinational `ram_valid = ram_en`. Tying `ram_valid` to `1'b1` is also supported when `ram_dout` is combinationally available at each request edge.
 7. Reset flushes pending responses in both the adapter and external RAM; the external RAM must not return pre-reset responses after reset.
 
 Here `ram_` stands for the generated memory instance's signal prefix. Physical RAM writes are acknowledged on AXI only after their RAM response, not at issue.
+
+With continuous requests to one RAM and AXI response readiness held high, zero-latency RAMs can sustain one read or one write per cycle. One-cycle RAM responses sustain two reads or two writes every three cycles because each response channel has two outstanding credits. These rates are tested for reads and writes independently; mixed reads and writes share the RAM port's one-request-per-cycle limit.
 
 RAM entry indices are derived from byte addresses relative to each memory's base. For minimal address logic, align the base to the next power of two of the memory size in bytes: three or four 32-bit entries both use a 16-byte alignment window. This allows synthesis to eliminate address subtraction. Other base alignments remain supported, with an advisory warning that can be suppressed with `-q`.
 

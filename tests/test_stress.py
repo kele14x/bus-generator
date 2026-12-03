@@ -975,8 +975,11 @@ def _monitor_widths(mems, address_width):
 class RamContractBench:
     """Validate physical issue order against independently submitted AXI contents."""
 
-    def __init__(self, dut, *, latency=(1, 6), combinational=False):
+    def __init__(
+        self, dut, *, latency=(1, 6), combinational=False, constant_valid=False
+    ):
         self.dut = dut
+        self.constant_valid = constant_valid
         self.reference = RdlStressModel(_stress_top(dut))
         self.mems = self.reference.mem_specs
         assert self.mems, "directed RAM coverage requires memories"
@@ -1164,6 +1167,8 @@ class RamContractBench:
             assert state[name] == 0, f"reset did not clear {name}"
         for mem in self.mems:
             name = mem["name"]
+            if self.constant_valid:
+                assert state[name + "_valid"] == 1
             for suffix in ("tag_fifo_count", "rd_ack", "wr_ack", "rd_data"):
                 assert state[name + "_" + suffix] == 0, (
                     f"reset did not clear {name}_{suffix}"
@@ -1463,6 +1468,8 @@ class RamContractBench:
                 tx["write"] << slot for slot, tx in enumerate(reversed(queue))
             )
             req, valid = s[name + "_en"], s[name + "_valid"]
+            if self.constant_valid:
+                assert valid, f"RAM valid is not tied high on {name}"
             bypass = not old_count and req and valid
             push, pop = req and not bypass, bool(old_count) and valid
             response = valid and (old_count or req)
@@ -1475,8 +1482,10 @@ class RamContractBench:
                 assert s[name + "_" + suffix] == bool(expected), (name, suffix)
             if req:
                 queue.append(issued[name])
-            if valid:
-                assert queue, f"unsolicited RAM response on {name}"
+            if valid and not response:
+                assert self.constant_valid, f"unsolicited RAM response on {name}"
+                self.cover["idle_valid"] += 1
+            if response:
                 tx = queue.popleft()
                 ch = "w" if tx["write"] else "r"
                 assert s[name + "_response_we"] == tx["write"]
@@ -2000,8 +2009,10 @@ async def ram_response_fifo(dut):
     assert bench.cover["stable_b"] and bench.cover["stable_r"]
 
 
-async def _latency_contract(dut, *, combinational):
-    bench = RamContractBench(dut, latency=(1, 1), combinational=combinational)
+async def _latency_contract(dut, *, combinational, constant_valid=False):
+    bench = RamContractBench(
+        dut, latency=(1, 1), combinational=combinational, constant_valid=constant_valid
+    )
     await bench.reset()
     bench.bready = bench.rready = True
     mem = _rw_memory(bench)
@@ -2047,6 +2058,31 @@ async def _latency_contract(dut, *, combinational):
         assert bench.cover["enqueue_empty"] and not bench.cover["bypass"]
         assert bench.cover["tag_drain"] and bench.cover["tag_reuse"]
         assert {(0, 1), (1, 0)} <= bench.tag_transitions
+    if constant_valid:
+        idle_before = bench.cover["idle_valid"]
+        for write in (False, True):
+            bench.bready = bench.rready = False
+            channel = "w" if write else "r"
+            for index in range(2):
+                bench.submit(
+                    write,
+                    mem["address"] + 4 * index,
+                    0xAA551234 ^ index,
+                    0x5,
+                )
+            await bench.until(
+                lambda channel=channel: len(bench.buffered[channel]) == 2,
+                "two responses under AXI backpressure",
+            )
+            for _ in range(8):
+                await bench.step()
+            await bench.reset()
+            await bench.drain()
+        for index in range(mem["mementries"]):
+            bench.submit(False, mem["address"] + 4 * index)
+        await bench.drain()
+        assert bench.cover["idle_valid"] > idle_before
+        assert bench.cover["stable_r"] and bench.cover["stable_b"]
 
 
 @cocotb.test(timeout_time=100, timeout_unit="us")
@@ -2090,7 +2126,102 @@ async def ram_latency_one(dut):
     await _latency_contract(dut, combinational=False)
 
 
-def _write_contract_wrapper(source, top, build_dir, *, combinational):
+@cocotb.test(timeout_time=100, timeout_unit="us")
+async def ram_valid_tied_high(dut):
+    await _latency_contract(dut, combinational=True, constant_valid=True)
+
+
+async def _ram_throughput(dut, *, combinational, constant_valid=False):
+    bench = RamContractBench(
+        dut, latency=(1, 1), combinational=combinational, constant_valid=constant_valid
+    )
+    await bench.reset()
+    bench.bready = bench.rready = True
+    mem = _rw_memory(bench)
+    for write in (False, True):
+        channel = "w" if write else "r"
+        buses = ("aw", "w") if write else ("ar",)
+        retired_before = bench.retired
+        for index in range(256):
+            bench.submit(
+                write,
+                mem["address"] + 4 * (index % mem["mementries"]),
+                0x10293847 ^ (index * 0x1234567),
+                (STRB_MASK, 0x5, 0xA)[index % 3],
+            )
+        for _ in range(12):
+            await bench.step()
+
+        request_handshakes = {bus: [] for bus in buses}
+        memory_accesses = []
+        response_handshakes = []
+        for _ in range(180):
+            pending = {bus: len(bench.drive[bus]) for bus in buses}
+            accesses_pending = len(bench.expected[channel])
+            retired = bench.retired
+            await bench.step()
+            for bus in buses:
+                request_handshakes[bus].append(pending[bus] - len(bench.drive[bus]))
+                assert bench.drive[bus], "stimulus exhausted during measurement"
+            memory_accesses.append(accesses_pending - len(bench.expected[channel]))
+            response_handshakes.append(bench.retired - retired)
+
+        dut._log.info(
+            "%s throughput over %d steady-state cycles: requests=%s, memory=%d, responses=%d (%.2f%%)",
+            "Write" if write else "Read",
+            len(memory_accesses),
+            {bus: sum(events) for bus, events in request_handshakes.items()},
+            sum(memory_accesses),
+            sum(response_handshakes),
+            100 * sum(response_handshakes) / len(response_handshakes),
+        )
+        for label, events in (
+            ("Memory accepts", memory_accesses),
+            ("AXI response handshakes", response_handshakes),
+        ):
+            dut._log.info(
+                "%s, first 18 cycles: %s", label, "".join(map(str, events[:18]))
+            )
+
+        if combinational:
+            assert memory_accesses == response_handshakes == [1] * 180
+            expected_count = 180
+        else:
+            patterns = ([1, 1, 0] * 60, [1, 0, 1] * 60, [0, 1, 1] * 60)
+            assert memory_accesses in patterns, memory_accesses
+            assert response_handshakes == memory_accesses, response_handshakes
+            expected_count = 120
+        assert all(
+            sum(events) == expected_count for events in request_handshakes.values()
+        )
+        assert bench.latencies == ({0} if combinational else {1}), bench.latencies
+        await bench.drain()
+        assert bench.retired - retired_before == 256
+    for index in range(mem["mementries"]):
+        bench.submit(False, mem["address"] + 4 * index)
+    await bench.drain()
+    if constant_valid:
+        assert bench.cover["idle_valid"] > 0
+
+
+@cocotb.test(timeout_time=100, timeout_unit="us")
+async def ram_throughput_one(dut):
+    await _ram_throughput(dut, combinational=False)
+
+
+@cocotb.test(timeout_time=100, timeout_unit="us")
+async def ram_throughput_zero(dut):
+    await _ram_throughput(dut, combinational=True)
+
+
+@cocotb.test(timeout_time=100, timeout_unit="us")
+async def ram_throughput_constant_valid(dut):
+    await _ram_throughput(dut, combinational=True, constant_valid=True)
+
+
+def _write_contract_wrapper(
+    source, top, build_dir, *, combinational, constant_valid=False
+):
     """Build a test-only wrapper; no generated DUT artifact is modified."""
     _, mems = _load_rdl_metadata(top)
     header = source.read_text().split(");", 1)[0]
@@ -2134,9 +2265,10 @@ def _write_contract_wrapper(source, top, build_dir, *, combinational):
                 f"    {name}_storage[{index}] = {width}'h{value:x};"
                 for index, value in enumerate(_initial_memory(mem, number))
             ]
+            valid_source = "1'b1" if constant_valid else f"s_axi_aresetn && {name}_en"
             lines += [
                 "end",
-                f"assign {name}_valid = s_axi_aresetn && {name}_en;",
+                f"assign {name}_valid = {valid_source};",
                 f"assign {name}_dout = {name}_en ? {name}_storage[{name}_addr] : {width}'h{0xDEADBEEF & ((1 << width) - 1):x};",
                 "always @(posedge s_axi_aclk) begin",
                 f"    if (s_axi_aresetn && {name}_en && {name}_we) begin",
@@ -2158,7 +2290,16 @@ def _run_cocotb_test(top, testcase, build_dir):
     if testcase.startswith("ram_"):
         wrapper = partial(
             _write_contract_wrapper,
-            combinational=testcase in ("ram_latency_zero", "ram_csr_overlap"),
+            combinational=testcase
+            in (
+                "ram_latency_zero",
+                "ram_csr_overlap",
+                "ram_valid_tied_high",
+                "ram_throughput_zero",
+                "ram_throughput_constant_valid",
+            ),
+            constant_valid=testcase
+            in ("ram_valid_tied_high", "ram_throughput_constant_valid"),
         )
     run_cocotb(
         rdl=SAMPLES_DIR / f"{top}.rdl",
@@ -2231,6 +2372,7 @@ def test_memory_read_timing(testcase, tmp_path):
         "ram_response_fifo",
         "ram_latency_zero",
         "ram_latency_one",
+        "ram_valid_tied_high",
     ],
 )
 def test_ram_contract(top, testcase, tmp_path):
@@ -2240,6 +2382,16 @@ def test_ram_contract(top, testcase, tmp_path):
 @pytest.mark.sim
 def test_ram_csr_overlap(tmp_path):
     _run_cocotb_test("ram", "ram_csr_overlap", tmp_path)
+
+
+@pytest.mark.sim
+@pytest.mark.parametrize("top", ["ram", "mem_access"])
+@pytest.mark.parametrize(
+    "testcase",
+    ["ram_throughput_one", "ram_throughput_zero", "ram_throughput_constant_valid"],
+)
+def test_ram_throughput(top, testcase, tmp_path):
+    _run_cocotb_test(top, testcase, tmp_path)
 
 
 @pytest.mark.sim
