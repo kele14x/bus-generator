@@ -141,11 +141,6 @@ module {{ top_name }}_regs (
     // Request buffers and issue slots
     //--------------------------------------------------------------------------
 
-    reg  [             1:0] ar_fifo_count;
-    reg  [2*ADDR_WIDTH-1:0] ar_addr_fifo;
-    wire                    ar_fifo_idx;
-    wire                    ar_push;
-
     reg  [             1:0] aw_fifo_count;
     reg  [2*ADDR_WIDTH-1:0] aw_addr_fifo;
     wire                    aw_fifo_idx;
@@ -157,31 +152,37 @@ module {{ top_name }}_regs (
     wire                    w_fifo_idx;
     wire                    w_push;
 
-    wire                    ar_pop;
-    wire                    wr_pop;
+    reg  [             1:0] ar_fifo_count;
+    reg  [2*ADDR_WIDTH-1:0] ar_addr_fifo;
+    wire                    ar_fifo_idx;
+    wire                    ar_push;
 
-    assign ar_pop = (!int_rd_valid || int_rd_en) && (ar_fifo_count != 2'd0) && r_credit;
+    wire                    wr_pop;
+    wire                    ar_pop;
+
     assign wr_pop = (!int_wr_valid || int_wr_en) && (aw_fifo_count != 2'd0) && (w_fifo_count != 2'd0) && b_credit;
+    assign ar_pop = (!int_rd_valid || int_rd_en) && (ar_fifo_count != 2'd0) && r_credit;
 
     // Keep AXI ready independent of same-cycle issue and credit recycling.
-    assign s_axi_arready = ar_fifo_count != 2'd2;
     assign s_axi_awready = aw_fifo_count != 2'd2;
     assign s_axi_wready  = w_fifo_count != 2'd2;
+    assign s_axi_arready = ar_fifo_count != 2'd2;
 
-    assign ar_push = s_axi_arvalid && s_axi_arready;
     assign aw_push = s_axi_awvalid && s_axi_awready;
     assign w_push  = s_axi_wvalid && s_axi_wready;
-    assign ar_fifo_idx = ar_fifo_count[0] - 1'b1;
+    assign ar_push = s_axi_arvalid && s_axi_arready;
+
     assign aw_fifo_idx = aw_fifo_count[0] - 1'b1;
     assign w_fifo_idx  = w_fifo_count[0] - 1'b1;
+    assign ar_fifo_idx = ar_fifo_count[0] - 1'b1;
 
     always @(posedge s_axi_aclk) begin
-        if (s_axi_aresetn && ar_push) begin
-            ar_addr_fifo <= {ar_addr_fifo[ADDR_WIDTH-1:0], s_axi_araddr};
-        end
         if (s_axi_aresetn && aw_push) begin
             aw_addr_fifo <= {aw_addr_fifo[ADDR_WIDTH-1:0], s_axi_awaddr};
         end
+    end
+
+    always @(posedge s_axi_aclk) begin
         if (s_axi_aresetn && w_push) begin
             w_data_fifo <= {w_data_fifo[DATA_WIDTH-1:0], s_axi_wdata};
             w_strb_fifo <= {w_strb_fifo[STRB_WIDTH-1:0], s_axi_wstrb};
@@ -189,21 +190,27 @@ module {{ top_name }}_regs (
     end
 
     always @(posedge s_axi_aclk) begin
+        if (s_axi_aresetn && ar_push) begin
+            ar_addr_fifo <= {ar_addr_fifo[ADDR_WIDTH-1:0], s_axi_araddr};
+        end
+    end
+
+    always @(posedge s_axi_aclk) begin
         if (!s_axi_aresetn) begin
-            ar_fifo_count <= 2'd0;
             aw_fifo_count <= 2'd0;
-            w_fifo_count  <= 2'd0;
         end else begin
-            case ({ar_push, ar_pop})
-                2'b10:   ar_fifo_count <= ar_fifo_count + 2'd1;
-                2'b01:   ar_fifo_count <= ar_fifo_count - 2'd1;
-                default: ar_fifo_count <= ar_fifo_count;
-            endcase
             case ({aw_push, wr_pop})
                 2'b10:   aw_fifo_count <= aw_fifo_count + 2'd1;
                 2'b01:   aw_fifo_count <= aw_fifo_count - 2'd1;
                 default: aw_fifo_count <= aw_fifo_count;
             endcase
+        end
+    end
+
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn) begin
+            w_fifo_count <= 2'd0;
+        end else begin
             case ({w_push, wr_pop})
                 2'b10:   w_fifo_count <= w_fifo_count + 2'd1;
                 2'b01:   w_fifo_count <= w_fifo_count - 2'd1;
@@ -214,20 +221,23 @@ module {{ top_name }}_regs (
 
     always @(posedge s_axi_aclk) begin
         if (!s_axi_aresetn) begin
-            int_rd_valid <= 1'b0;
+            ar_fifo_count <= 2'd0;
+        end else begin
+            case ({ar_push, ar_pop})
+                2'b10:   ar_fifo_count <= ar_fifo_count + 2'd1;
+                2'b01:   ar_fifo_count <= ar_fifo_count - 2'd1;
+                default: ar_fifo_count <= ar_fifo_count;
+            endcase
+        end
+    end
+
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn) begin
             int_wr_valid <= 1'b0;
-            int_rd_addr  <= {ADDR_WIDTH{1'b0}};
             int_wr_addr  <= {ADDR_WIDTH{1'b0}};
             int_wr_data  <= {DATA_WIDTH{1'b0}};
             int_wr_strb  <= {STRB_WIDTH{1'b0}};
         end else begin
-            if (ar_pop) begin
-                int_rd_valid <= 1'b1;
-                int_rd_addr  <= ar_fifo_idx ? ar_addr_fifo[2*ADDR_WIDTH-1:ADDR_WIDTH] : ar_addr_fifo[ADDR_WIDTH-1:0];
-            end else if (int_rd_en) begin
-                int_rd_valid <= 1'b0;
-            end
-
             if (wr_pop) begin
                 int_wr_valid <= 1'b1;
                 int_wr_addr  <= aw_fifo_idx ? aw_addr_fifo[2*ADDR_WIDTH-1:ADDR_WIDTH] : aw_addr_fifo[ADDR_WIDTH-1:0];
@@ -235,6 +245,20 @@ module {{ top_name }}_regs (
                 int_wr_strb  <= w_fifo_idx ? w_strb_fifo[2*STRB_WIDTH-1:STRB_WIDTH] : w_strb_fifo[STRB_WIDTH-1:0];
             end else if (int_wr_en) begin
                 int_wr_valid <= 1'b0;
+            end
+        end
+    end
+
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn) begin
+            int_rd_valid <= 1'b0;
+            int_rd_addr  <= {ADDR_WIDTH{1'b0}};
+        end else begin
+            if (ar_pop) begin
+                int_rd_valid <= 1'b1;
+                int_rd_addr  <= ar_fifo_idx ? ar_addr_fifo[2*ADDR_WIDTH-1:ADDR_WIDTH] : ar_addr_fifo[ADDR_WIDTH-1:0];
+            end else if (int_rd_en) begin
+                int_rd_valid <= 1'b0;
             end
         end
     end
@@ -251,7 +275,7 @@ module {{ top_name }}_regs (
     assign s_axi_bvalid = b_fifo_count != 2'd0;
     assign s_axi_bresp  = b_err_fifo[b_fifo_idx] ? 2'b10 : 2'b00;
 
-    // Reset occupancy only: SRL storage has no reset port.
+    // Empty FIFO entries are invalid, so only occupancy needs resetting.
     always @(posedge s_axi_aclk) begin
         if (s_axi_aresetn && b_ack_fire) begin
             b_err_fifo <= {b_err_fifo[0], int_wr_err};
@@ -261,21 +285,31 @@ module {{ top_name }}_regs (
     always @(posedge s_axi_aclk) begin
         if (!s_axi_aresetn) begin
             b_outstanding <= 2'd0;
-            b_wait_ack    <= 2'd0;
-            b_fifo_count  <= 2'd0;
         end else begin
             case ({int_wr_en, (s_axi_bvalid && s_axi_bready)})
                 2'b10:   b_outstanding <= b_outstanding + 2'd1;
                 2'b01:   b_outstanding <= b_outstanding - 2'd1;
                 default: b_outstanding <= b_outstanding;
             endcase
+        end
+    end
 
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn) begin
+            b_wait_ack <= 2'd0;
+        end else begin
             case ({int_wr_en, b_ack_fire})
                 2'b10:   b_wait_ack <= b_wait_ack + 2'd1;
                 2'b01:   b_wait_ack <= b_wait_ack - 2'd1;
                 default: b_wait_ack <= b_wait_ack;
             endcase
+        end
+    end
 
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn) begin
+            b_fifo_count <= 2'd0;
+        end else begin
             case ({b_ack_fire, (s_axi_bvalid && s_axi_bready)})
                 2'b10:   b_fifo_count <= b_fifo_count + 2'd1;
                 2'b01:   b_fifo_count <= b_fifo_count - 2'd1;
@@ -295,16 +329,7 @@ module {{ top_name }}_regs (
 
     assign s_axi_rvalid = r_fifo_count != 2'd0;
     assign s_axi_rresp  = r_err_fifo[r_fifo_idx] ? 2'b10 : 2'b00;
-
-    // Expose each bit's variable tap for SRL extraction.
-    genvar r_data_bit;
-    generate
-        for (r_data_bit = 0; r_data_bit < DATA_WIDTH; r_data_bit = r_data_bit + 1) begin : gen_r_data_fifo
-            wire [1:0] stages;
-            assign stages = {r_data_fifo[DATA_WIDTH+r_data_bit], r_data_fifo[r_data_bit]};
-            assign s_axi_rdata[r_data_bit] = stages[r_fifo_idx];
-        end
-    endgenerate
+    assign s_axi_rdata  = r_fifo_idx ? r_data_fifo[2*DATA_WIDTH-1:DATA_WIDTH] : r_data_fifo[DATA_WIDTH-1:0];
 
     always @(posedge s_axi_aclk) begin
         if (s_axi_aresetn && r_ack_fire) begin
@@ -316,21 +341,31 @@ module {{ top_name }}_regs (
     always @(posedge s_axi_aclk) begin
         if (!s_axi_aresetn) begin
             r_outstanding <= 2'd0;
-            r_wait_ack    <= 2'd0;
-            r_fifo_count  <= 2'd0;
         end else begin
             case ({int_rd_en, (s_axi_rvalid && s_axi_rready)})
                 2'b10:   r_outstanding <= r_outstanding + 2'd1;
                 2'b01:   r_outstanding <= r_outstanding - 2'd1;
                 default: r_outstanding <= r_outstanding;
             endcase
+        end
+    end
 
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn) begin
+            r_wait_ack <= 2'd0;
+        end else begin
             case ({int_rd_en, r_ack_fire})
                 2'b10:   r_wait_ack <= r_wait_ack + 2'd1;
                 2'b01:   r_wait_ack <= r_wait_ack - 2'd1;
                 default: r_wait_ack <= r_wait_ack;
             endcase
+        end
+    end
 
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn) begin
+            r_fifo_count <= 2'd0;
+        end else begin
             case ({r_ack_fire, (s_axi_rvalid && s_axi_rready)})
                 2'b10:   r_fifo_count <= r_fifo_count + 2'd1;
                 2'b01:   r_fifo_count <= r_fifo_count - 2'd1;
@@ -457,8 +492,8 @@ module {{ top_name }}_regs (
 
     // Memory {{ mem.hierarchy }} @'h{{ '{:x}'.format(mem.address) }}
 
-    wire                  {{ mem.name }}_rd_req;
     wire                  {{ mem.name }}_wr_req;
+    wire                  {{ mem.name }}_rd_req;
     reg                   {{ mem.name }}_read_priority;
     {%- if mem.mementries > 1 %}
     wire [ADDR_WIDTH-1:0] {{ mem.name }}_byte_offset;
@@ -484,6 +519,7 @@ module {{ top_name }}_regs (
 
     assign {{ mem.name }}_rd_req = int_rd_req && int_rd_target[{{ loop.index }}];
     assign {{ mem.name }}_wr_req = int_wr_req && int_wr_target[{{ loop.index }}];
+
     assign {{ mem.name }}_rd_grant = {{ mem.name }}_rd_req && (!{{ mem.name }}_wr_req || {{ mem.name }}_read_priority);
     assign {{ mem.name }}_wr_grant = {{ mem.name }}_wr_req && (!{{ mem.name }}_rd_req || !{{ mem.name }}_read_priority);
 
@@ -525,18 +561,29 @@ module {{ top_name }}_regs (
     always @(posedge s_axi_aclk) begin
         if (!s_axi_aresetn) begin
             {{ mem.name }}_tag_fifo_count <= 3'd0;
-            {{ mem.name }}_rd_ack         <= 1'b0;
-            {{ mem.name }}_wr_ack         <= 1'b0;
-            {{ mem.name }}_rd_data        <= {{ mem.width }}'d0;
         end else begin
             case ({ {{ mem.name }}_tag_push, {{ mem.name }}_tag_pop })
                 2'b10: {{ mem.name }}_tag_fifo_count <= {{ mem.name }}_tag_fifo_count + 3'd1;
                 2'b01: {{ mem.name }}_tag_fifo_count <= {{ mem.name }}_tag_fifo_count - 3'd1;
                 default: {{ mem.name }}_tag_fifo_count <= {{ mem.name }}_tag_fifo_count;
             endcase
+        end
+    end
 
-            {{ mem.name }}_rd_ack <= {{ mem.name }}_rd_done;
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn) begin
+            {{ mem.name }}_wr_ack <= 1'b0;
+        end else begin
             {{ mem.name }}_wr_ack <= {{ mem.name }}_wr_done;
+        end
+    end
+
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn) begin
+            {{ mem.name }}_rd_ack  <= 1'b0;
+            {{ mem.name }}_rd_data <= {{ mem.width }}'d0;
+        end else begin
+            {{ mem.name }}_rd_ack <= {{ mem.name }}_rd_done;
             if ({{ mem.name }}_rd_done) begin
                 {{ mem.name }}_rd_data <= {{ mem.name }}_dout;
             end
@@ -594,20 +641,26 @@ module {{ top_name }}_regs (
 
     always @(posedge s_axi_aclk) begin
         if (!s_axi_aresetn) begin
+            local_wr_ack <= 1'b0;
+            local_wr_err <= 1'b0;
+        end else begin
+            local_wr_ack <= local_wr_en;
+            if (local_wr_en) begin
+                local_wr_err <= local_wr_err_next;
+            end
+        end
+    end
+
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn) begin
             local_rd_ack  <= 1'b0;
-            local_wr_ack  <= 1'b0;
             local_rd_err  <= 1'b0;
-            local_wr_err  <= 1'b0;
             local_rd_data <= {DATA_WIDTH{1'b0}};
         end else begin
             local_rd_ack <= local_rd_en;
-            local_wr_ack <= local_wr_en;
             if (local_rd_en) begin
                 local_rd_err  <= local_rd_err_next;
                 local_rd_data <= local_rd_data_next;
-            end
-            if (local_wr_en) begin
-                local_wr_err <= local_wr_err_next;
             end
         end
     end
@@ -617,10 +670,11 @@ module {{ top_name }}_regs (
     // Response merge
     //--------------------------------------------------------------------------
 
-    assign int_rd_ack = local_rd_ack{% for mem in mems %} || {{ mem.name }}_rd_ack{% endfor %};
     assign int_wr_ack = local_wr_ack{% for mem in mems %} || {{ mem.name }}_wr_ack{% endfor %};
-    assign int_rd_err = local_rd_ack && local_rd_err;
+    assign int_rd_ack = local_rd_ack{% for mem in mems %} || {{ mem.name }}_rd_ack{% endfor %};
+
     assign int_wr_err = local_wr_ack && local_wr_err;
+    assign int_rd_err = local_rd_ack && local_rd_err;
 
     always @(*) begin
         int_rd_data = {DATA_WIDTH{1'b0}};

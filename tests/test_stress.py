@@ -1056,7 +1056,7 @@ class RamContractBench:
             for name in self.widths
             if name not in storage
         }
-        # Ignore unoccupied SRL bits, but fail on any X in an occupied entry.
+        # Ignore unoccupied FIFO bits, but fail on any X in an occupied entry.
         for name, (count, width) in storage.items():
             bits = sample[count] * width
             assert 0 <= bits <= self.widths[name], f"invalid FIFO occupancy: {count}"
@@ -1976,7 +1976,7 @@ async def ram_response_fifo(dut):
             if bus == "r":
                 assert bench.cover[bus + event + "_distinct"] == 2
 
-    # Opposite errors and new data expose stale SRL contents after reset/refill.
+    # Opposite errors and new data expose stale FIFO contents after reset/refill.
     for depth in (1, 2):
         bench.bready = bench.rready = False
         for write in (True, False):

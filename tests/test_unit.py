@@ -1502,12 +1502,8 @@ def test_convert_renders_independent_request_slots(rdl_path):
 def test_convert_renders_shift_on_push_response_fifos(rdl_path):
     content = _compact_verilog(convert(_compile(rdl_path), "{{axi4l}}_regs.v.jinja2"))
     assert "reg[2*DATA_WIDTH-1:0]r_data_fifo;" in content
-    assert "for(r_data_bit=0;r_data_bit<DATA_WIDTH;r_data_bit=r_data_bit+1)" in content
-    assert _assigned_expression(content, "stages") == (
-        "{r_data_fifo[DATA_WIDTH+r_data_bit],r_data_fifo[r_data_bit]}"
-    )
-    assert (
-        _assigned_expression(content, "s_axi_rdata[r_data_bit]") == "stages[r_fifo_idx]"
+    assert _assigned_expression(content, "s_axi_rdata") == (
+        "r_fifo_idx?r_data_fifo[2*DATA_WIDTH-1:DATA_WIDTH]:r_data_fifo[DATA_WIDTH-1:0]"
     )
     for channel in ("b", "r"):
         count = f"{channel}_fifo_count"
