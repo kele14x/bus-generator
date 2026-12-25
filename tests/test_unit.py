@@ -496,7 +496,7 @@ def _assert_target_byte_enables(content, bus_lsb, strobes):
         low = (bus_mask & -bus_mask).bit_length() - 1
         expected.append((be.bit_length() - 1, high - bus_lsb, low - bus_lsb, high, low))
     assignments = re.findall(
-        r"if\(local_wr_en&&target_value_wr_sel&&int_wr_strb\[(\d+)\]\)begin"
+        r"if\(target_value_sw_write&&int_wr_strb\[(\d+)\]\)begin"
         r"target_value_value\[(\d+):(\d+)\]<=int_wr_data\[(\d+):(\d+)\];",
         content,
     )
@@ -978,44 +978,13 @@ def test_field_access_permissions():
 # ---------------------------------------------------------------------------
 
 
-def test_unsupported_side_effects_warn_with_field_path(caplog):
+def test_supported_side_effects_do_not_warn(caplog):
     top = _compile(SIDE_EFFECTS_RDL)
 
     with caplog.at_level("WARNING"):
         warn_unsupported_side_effects(top)
 
-    warnings = [record.getMessage() for record in caplog.records]
-    expected = [
-        (
-            "Ignoring unsupported SystemRDL side-effect semantics on field "
-            "'side_effects.effects.read_clear': onread=rclr"
-        ),
-        (
-            "Ignoring unsupported SystemRDL side-effect semantics on field "
-            "'side_effects.effects.write_set': onwrite=woset"
-        ),
-        (
-            "Ignoring unsupported SystemRDL side-effect semantics on field "
-            "'side_effects.effects.write_once_rw': sw=rw1 (write-once)"
-        ),
-        (
-            "Ignoring unsupported SystemRDL side-effect semantics on field "
-            "'side_effects.effects.write_once_w': sw=w1 (write-once)"
-        ),
-        (
-            "Ignoring unsupported SystemRDL side-effect semantics on field "
-            "'side_effects.pulse_control.pulse': singlepulse=true"
-        ),
-        (
-            "Ignoring unsupported SystemRDL side-effect semantics on memory "
-            "'side_effects.write_once_mem': sw=rw1 (write-once)"
-        ),
-    ]
-    assert warnings == [
-        message + "; generation will continue without implementing these side effects."
-        for message in expected
-    ]
-    assert all(record.levelname == "WARNING" for record in caplog.records)
+    assert caplog.records == []
 
 
 def test_ordinary_software_accesses_do_not_warn(caplog):
@@ -1028,16 +997,8 @@ def test_ordinary_software_accesses_do_not_warn(caplog):
     assert all("ordinary" not in message for message in warning_messages)
 
 
-@pytest.mark.parametrize(
-    ("quiet", "expect_warnings"),
-    [
-        pytest.param(False, True, id="default-verbosity"),
-        pytest.param(True, False, id="quiet"),
-    ],
-)
-def test_cli_reports_side_effect_warnings_at_default_verbosity(
-    tmp_path, quiet, expect_warnings
-):
+@pytest.mark.parametrize("quiet", [False, True])
+def test_cli_generates_supported_side_effects_without_warnings(tmp_path, quiet):
     command = [
         sys.executable,
         "-m",
@@ -1058,14 +1019,7 @@ def test_cli_reports_side_effect_warnings_at_default_verbosity(
     assert result.returncode == 0
     for filename in ("side_effects_regs.v", "side_effects.h", "tb_side_effects_regs.v"):
         assert (tmp_path / filename).is_file()
-    assert (
-        "Ignoring unsupported SystemRDL side-effect semantics" in result.stderr
-    ) is expect_warnings
-    assert ("singlepulse=true" in result.stderr) is expect_warnings
-    assert (
-        "generation will continue without implementing these side effects."
-        in result.stderr
-    ) is expect_warnings
+    assert "Ignoring unsupported SystemRDL side-effect semantics" not in result.stderr
 
 
 @pytest.fixture(

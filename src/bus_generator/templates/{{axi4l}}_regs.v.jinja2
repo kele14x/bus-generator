@@ -49,6 +49,10 @@ module {{ top_name }}_regs (
             {%- endif %}
         {%- endif %}
     {%- endfor %}
+    {%- for control in control_inputs %}
+    ,
+    input  wire        {{ control.name }}
+    {%- endfor %}
     {%- for mem in mems -%}
     ,
     // {{ mem.hierarchy }},
@@ -89,6 +93,10 @@ module {{ top_name }}_regs (
 
     wire                    {{ mem.name }}_wr_grant;
     wire                    {{ mem.name }}_rd_grant;
+    {%- if mem.write_once %}
+    reg [{{ mem.mementries-1 }}:0] {{ mem.name }}_written;
+    wire [{{ mem.addr_width-1 }}:0] {{ mem.name }}_wr_index;
+    {%- endif %}
     {%- endfor %}
 
     reg  [  DATA_WIDTH-1:0] int_wr_data;
@@ -401,7 +409,7 @@ module {{ top_name }}_regs (
 
     wire {{ mem.name }}_{{ direction }}_target;
 
-    assign {{ mem.name }}_{{ direction }}_target = {% if mem in direction_mems %}{{ mem.name }}_{{ direction }}_sel{% if direction == "wr" %} && (|int_wr_strb){% endif %}{% else %}1'b0{% endif %};
+    assign {{ mem.name }}_{{ direction }}_target = {% if mem in direction_mems %}{{ mem.name }}_{{ direction }}_sel{% if direction == "wr" %} && (|int_wr_strb){% if mem.write_once %} && !{{ mem.name }}_written[{{ mem.name }}_wr_index]{% endif %}{% endif %}{% else %}1'b0{% endif %};
     {%- endfor %}
 
     assign int_{{ direction }}_target = {
@@ -416,6 +424,13 @@ module {{ top_name }}_regs (
     //--------------------------------------------------------------------------
     // Field logic
     //--------------------------------------------------------------------------
+    {%- for field in fields %}
+
+    reg [{{ field.width-1 }}:0] {{ field.name }}_value;
+    {%- if field.implements_storage and field.write_once %}
+    reg {{ field.name }}_written;
+    {%- endif %}
+    {%- endfor %}
     {%- if writable_fields | selectattr("implements_storage") | selectattr("is_hw_writable") | list %}
 
     wire [DATA_WIDTH-1:0] sw_byte_mask;
@@ -431,34 +446,70 @@ module {{ top_name }}_regs (
 
     // Field {{ field.hierarchy }} @'h{{ '{:x}'.format(field.address) }}[{{ field.msb }}:{{ field.lsb }}]
 
-    reg  [{{ field.width-1 }}:0] {{ field.name }}_value;
     {%- if field.implements_storage and field.is_sw_writable and field.is_hw_writable %}
     wire [{{ field.width-1 }}:0] {{ field.name }}_sw_mask;
 
     assign {{ field.name }}_sw_mask = sw_byte_mask[{{ field.bus_msb }}:{{ field.bus_lsb }}];
     {%- endif %}
     {%- if field.implements_storage %}
+    {%- if field.is_sw_writable %}
+    wire {{ field.name }}_sw_write;
+
+    assign {{ field.name }}_sw_write = local_wr_en && {{ field.name }}_wr_sel{% if field.has_side_effects %} && (1'b0{% for byte in range(field.bus_lsb // 8, field.bus_msb // 8 + 1) %} || int_wr_strb[{{ byte }}]{% endfor %}){% endif %}{% if field.write_once %} && !{{ field.name }}_written{% endif %};
+    {%- endif %}
+    {%- if field.write_once %}
+
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn) begin
+            {{ field.name }}_written <= 1'b0;
+        end else if ({{ field.name }}_sw_write) begin
+            {{ field.name }}_written <= 1'b1;
+        end
+    end
+    {%- endif %}
 
     always @(posedge s_axi_aclk) begin
         if (!s_axi_aresetn) begin
             {{ field.name }}_value <= {{ field.width }}'h{{ '{:x}'.format(field.reset) }};
-        {%- if field.is_hw_writable %}
-            {%- if field.is_sw_writable %}
-        end else if (local_wr_en && {{ field.name }}_wr_sel) begin
-            {{ field.name }}_value <= ({{ field.name }}_in & ~{{ field.name }}_sw_mask) | (int_wr_data[{{ field.bus_msb }}:{{ field.bus_lsb }}] & {{ field.name }}_sw_mask);
+        end else begin
+            {%- if field.singlepulse %}
+            {{ field.name }}_value <= {{ field.width }}'h0;
             {%- endif %}
-        end else begin
-            {{ field.name }}_value <= {{ field.name }}_in;
-        {%- elif field.is_sw_writable %}
-        end else begin
-            {%- for byte in range(field.bus_lsb // 8, field.bus_msb // 8 + 1) %}
-                {%- set bus_lsb = [field.bus_lsb, byte * 8] | max %}
-                {%- set bus_msb = [field.bus_msb, byte * 8 + 7] | min %}
-            if (local_wr_en && {{ field.name }}_wr_sel && int_wr_strb[{{ byte }}]) begin
-                {{ field.name }}_value[{{ bus_msb - field.bus_lsb }}:{{ bus_lsb - field.bus_lsb }}] <= int_wr_data[{{ bus_msb }}:{{ bus_lsb }}];
+            {%- for source in (('hw', 'sw') if field.precedence == 'sw' else ('sw', 'hw')) %}
+                {%- if source == 'hw' and field.is_hw_writable %}
+            {% if field.we or field.wel %}if ({% if field.we %}{{ field.we }}{% else %}!{{ field.wel }}{% endif %}) {% endif %}begin
+                {{ field.name }}_value <= {{ field.name }}_in;
             end
+                {%- elif source == 'sw' %}
+                    {%- if field.onread in ('rclr', 'rset') %}
+            if (local_rd_en && {{ field.name }}_rd_sel) begin
+                {{ field.name }}_value <= {{ field.width }}'h{{ '0' if field.onread == 'rclr' else '{:x}'.format(2 ** field.width - 1) }};
+            end
+                    {%- endif %}
+                    {%- if field.is_sw_writable %}
+                        {%- if field.onwrite in ('wclr', 'wset') %}
+            if ({{ field.name }}_sw_write) begin
+                {{ field.name }}_value <= {{ field.width }}'h{{ '0' if field.onwrite == 'wclr' else '{:x}'.format(2 ** field.width - 1) }};
+            end
+                        {%- elif field.is_hw_writable and not field.onwrite and not field.onread and not field.singlepulse %}
+            if ({{ field.name }}_sw_write) begin
+                {{ field.name }}_value <= ({% if field.we or field.wel %}({% if field.we %}{{ field.we }}{% else %}!{{ field.wel }}{% endif %} ? {{ field.name }}_in : {{ field.name }}_value){% else %}{{ field.name }}_in{% endif %} & ~{{ field.name }}_sw_mask) | (int_wr_data[{{ field.bus_msb }}:{{ field.bus_lsb }}] & {{ field.name }}_sw_mask);
+            end
+                        {%- else %}
+                            {%- for byte in range(field.bus_lsb // 8, field.bus_msb // 8 + 1) %}
+                                {%- set bus_lsb = [field.bus_lsb, byte * 8] | max %}
+                                {%- set bus_msb = [field.bus_msb, byte * 8 + 7] | min %}
+                                {%- set value = field.name ~ '_value[' ~ (bus_msb - field.bus_lsb) ~ ':' ~ (bus_lsb - field.bus_lsb) ~ ']' %}
+                                {%- set previous = (bus_msb - bus_lsb + 1) ~ "'h0" if field.singlepulse else value %}
+                                {%- set data = 'int_wr_data[' ~ bus_msb ~ ':' ~ bus_lsb ~ ']' %}
+            if ({{ field.name }}_sw_write && int_wr_strb[{{ byte }}]) begin
+                {{ value }} <= {% if field.onwrite == 'woset' %}{{ previous }} | {{ data }}{% elif field.onwrite == 'woclr' %}{{ previous }} & ~{{ data }}{% elif field.onwrite == 'wot' %}{{ previous }} ^ {{ data }}{% elif field.onwrite == 'wzs' %}{{ previous }} | ~{{ data }}{% elif field.onwrite == 'wzc' %}{{ previous }} & {{ data }}{% elif field.onwrite == 'wzt' %}{{ previous }} ^ ~{{ data }}{% else %}{{ data }}{% endif %};
+            end
+                            {%- endfor %}
+                        {%- endif %}
+                    {%- endif %}
+                {%- endif %}
             {%- endfor %}
-        {%- endif %}
         end
     end
 
@@ -491,6 +542,26 @@ module {{ top_name }}_regs (
     {%- for mem in mems %}
 
     // Memory {{ mem.hierarchy }} @'h{{ '{:x}'.format(mem.address) }}
+    {%- if mem.write_once %}
+
+    {%- if mem.mementries == 1 %}
+
+    assign {{ mem.name }}_wr_index = 1'b0;
+    {%- else %}
+    wire [ADDR_WIDTH-1:0] {{ mem.name }}_wr_offset;
+
+    assign {{ mem.name }}_wr_offset = int_wr_addr - {{ addr_width }}'h{{ '{:x}'.format(mem.address) }};
+    assign {{ mem.name }}_wr_index = {{ mem.name }}_wr_offset[{{ mem.addr_msb }}:{{ mem.addr_lsb }}];
+    {%- endif %}
+
+    always @(posedge s_axi_aclk) begin
+        if (!s_axi_aresetn) begin
+            {{ mem.name }}_written <= {{ mem.mementries }}'h0;
+        end else if ({{ mem.name }}_wr_grant) begin
+            {{ mem.name }}_written[{{ mem.name }}_wr_index] <= 1'b1;
+        end
+    end
+    {%- endif %}
 
     wire                  {{ mem.name }}_wr_req;
     wire                  {{ mem.name }}_rd_req;

@@ -16,11 +16,11 @@ Alias fields have `implements_storage=False` and are rendered independently inst
 
 Source: `src/bus_generator/templates/{{axi4l}}_regs.v.jinja2:402–436`.
 
-### KI-17 — P0: Hardware write controls are silently ignored
+### KI-17 — P1: Property-reference hardware write controls are unsupported
 
-Fields with `precedence=hw` still give software priority during simultaneous writes. A field with `we=enable` also generates neither the enable input nor write gating, and instead samples hardware data unconditionally. Implement these controls or reject unsupported configurations explicitly; the current side-effect warnings do not cover them.
+`precedence=sw/hw` and boolean, signal, and field-valued `we`/`wel` are implemented and tested. Property references such as `we=gate.enabled->anded` still generate without write gating; a warning now identifies the field and unsupported reference. Implement these references or reject them explicitly before relying on their gating semantics.
 
-Source: `src/bus_generator/bus_generator.py:278–308`; `src/bus_generator/templates/{{axi4l}}_regs.v.jinja2:413–422`.
+Source: `src/bus_generator/bus_generator.py` (`UnsupportedSideEffectWarningListener` and `FieldsGatheringListener._control`).
 
 ### KI-18 — P1: Generated identifiers can collide
 

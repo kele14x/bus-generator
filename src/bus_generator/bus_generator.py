@@ -149,19 +149,17 @@ class UnsupportedSideEffectWarningListener(RDLListener):
         ignored_semantics = []
 
         onread = node.get_property("onread")
-        if onread is not None:
+        if onread is not None and onread.name == "ruser":
             ignored_semantics.append(f"onread={onread.name}")
 
         onwrite = node.get_property("onwrite")
-        if onwrite is not None:
+        if onwrite is not None and onwrite.name == "wuser":
             ignored_semantics.append(f"onwrite={onwrite.name}")
 
-        if node.get_property("singlepulse"):
-            ignored_semantics.append("singlepulse=true")
-
-        sw = node.get_property("sw")
-        if sw in {AccessType.rw1, AccessType.w1}:
-            ignored_semantics.append(f"sw={sw.name} (write-once)")
+        for prop in ("we", "wel"):
+            value = node.get_property(prop)
+            if not isinstance(value, (bool, FieldNode, SignalNode)):
+                ignored_semantics.append(f"{prop}={value} (property reference)")
 
         if ignored_semantics:
             logger.warning(
@@ -169,17 +167,6 @@ class UnsupportedSideEffectWarningListener(RDLListener):
                 "'%s': %s; generation will continue without implementing these side effects.",
                 node.get_path(),
                 ", ".join(ignored_semantics),
-            )
-
-    def enter_Mem(self, node: MemNode):
-        sw = node.get_property("sw")
-        if sw in {AccessType.rw1, AccessType.w1}:
-            logger.warning(
-                "Ignoring unsupported SystemRDL side-effect semantics on memory "
-                "'%s': sw=%s (write-once); "
-                "generation will continue without implementing these side effects.",
-                node.get_path(),
-                sw.name,
             )
 
 
@@ -265,6 +252,24 @@ class FieldsGatheringListener(GeneralListener):
     def __init__(self):
         super().__init__()
         self.fields = []
+        self.control_inputs = {}
+
+    def _control(self, node, prop, field_name):
+        value = node.get_property(prop)
+        if value is False:
+            return None
+        if value is True:
+            name = f"{field_name}_{prop}"
+            self.control_inputs[name] = {"name": name}
+            return name
+        if isinstance(value, (FieldNode, SignalNode)):
+            name = re.sub(r"\[(\d+)\]", r"_\1", value.get_rel_path(self._root_addrmap))
+            name = name.replace(".", "_")
+            if isinstance(value, SignalNode):
+                self.control_inputs[name] = {"name": name}
+                return name
+            return f"{name}_value"
+        return None
 
     def exit_Field(self, node: FieldNode):
         high, low = node.high, node.low
@@ -305,7 +310,25 @@ class FieldsGatheringListener(GeneralListener):
             "is_sw_readable": node.is_sw_readable,
             "is_hw_writable": node.is_hw_writable,
             "is_hw_readable": node.is_hw_readable,
+            "onread": getattr(node.get_property("onread"), "name", None),
+            "onwrite": getattr(node.get_property("onwrite"), "name", None),
+            "singlepulse": node.get_property("singlepulse"),
+            "write_once": node.get_property("sw") in {AccessType.rw1, AccessType.w1},
+            "precedence": node.get_property("precedence").name,
+            "we": self._control(node, "we", "_".join(self._path)),
+            "wel": self._control(node, "wel", "_".join(self._path)),
+            "we_is_field": isinstance(node.get_property("we"), FieldNode),
+            "wel_is_field": isinstance(node.get_property("wel"), FieldNode),
         }
+        field["has_side_effects"] = bool(
+            field["onread"]
+            or field["onwrite"]
+            or field["singlepulse"]
+            or field["write_once"]
+            or field["we"]
+            or field["wel"]
+            or field["precedence"] == "hw"
+        )
         self.fields.append(field)
 
 
@@ -329,6 +352,7 @@ class MemGatheringListener(GeneralListener):
             "sw": node.get_property("sw").name,
             "is_sw_writable": node.is_sw_writable,
             "is_sw_readable": node.is_sw_readable,
+            "write_once": node.get_property("sw") in {AccessType.rw1, AccessType.w1},
         }
         self.mems.append(mem)
 
@@ -422,6 +446,7 @@ def convert(top: AddrmapNode, template_name: str):
     listener = FieldsGatheringListener()
     walker.walk(top, listener)
     fields = listener.fields
+    control_inputs = list(listener.control_inputs.values())
 
     listener = RegistersGatheringListener()
     walker.walk(top, listener)
@@ -448,6 +473,7 @@ def convert(top: AddrmapNode, template_name: str):
             "addr_width_lsb": ADDR_WIDTH_LSB,
             "data_width": DATA_WIDTH,
             "fields": fields,
+            "control_inputs": control_inputs,
             "regs": regs,
             "mems": mems,
         }

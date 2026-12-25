@@ -4,7 +4,7 @@
 
 PYTEST := uv run pytest
 GENERATED := generated
-SAMPLES := field_access gpio mem_access nested_addrmaps ram simple wstrb
+SAMPLES := field_access gpio mem_access nested_addrmaps ram side_effects simple wstrb
 TEMPLATES := axi4l c_header tb_axi4l
 GENERATOR_SOURCES := $(wildcard src/bus_generator/*.py)
 

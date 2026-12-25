@@ -2,10 +2,10 @@ addrmap side_effects {
     default regwidth = 32;
 
     reg {
-        field { sw = rw;  onread = rclr;  } read_clear[7:0];
-        field { sw = rw;  onwrite = woset; } write_set[15:8];
-        field { sw = rw1; } write_once_rw[23:16];
-        field { sw = w1;  } write_once_w[31:24];
+        field { sw = rw; hw = r; rclr; reset = 8'ha6; } read_clear[7:0];
+        field { sw = rw; hw = r; woset; } write_set[15:8];
+        field { sw = rw1; hw = r; } write_once_rw[23:16];
+        field { sw = w1; hw = r; } write_once_w[31:24];
     } effects @0x0;
 
     reg {
@@ -15,8 +15,22 @@ addrmap side_effects {
     } ordinary @0x4;
 
     reg {
-        field { sw = rw; singlepulse = true; reset = 0; } pulse[0:0];
+        field { sw = rw; hw = r; singlepulse = true; reset = 0; } pulse[0:0];
     } pulse_control @0x8;
+
+    reg {
+        field { sw = rw; hw = r; onread = rset; reset = 8'ha6; } read_set[7:0];
+        field { sw = rw; hw = r; woclr; reset = 8'ha6; } write_clear[15:8];
+        field { sw = rw; hw = r; onwrite = wot; reset = 8'ha6; } write_toggle[23:16];
+        field { sw = rw; hw = r; onwrite = wclr; reset = 8'ha6; } clear_all[31:24];
+    } clear_and_toggle @0xc;
+
+    reg {
+        field { sw = rw; hw = r; onwrite = wzs; reset = 8'ha6; } zero_set[7:0];
+        field { sw = rw; hw = r; onwrite = wzc; reset = 8'ha6; } zero_clear[15:8];
+        field { sw = rw; hw = r; onwrite = wzt; reset = 8'ha6; } zero_toggle[23:16];
+        field { sw = rw; hw = r; onwrite = wset; } set_all[31:24];
+    } zero_effects @0x10;
 
     external mem {
         memwidth = 32;

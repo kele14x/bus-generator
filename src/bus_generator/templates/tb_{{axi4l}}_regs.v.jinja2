@@ -44,6 +44,9 @@ module tb_{{ top_name }}_regs;
             {%- endif %}
         {%- endif %}
     {%- endfor %}
+    {%- for control in control_inputs %}
+    reg {{ control.name }} = 0;
+    {%- endfor %}
     {%- for mem in mems %}
     // {{ mem.hierarchy }}
     wire [{{ '{:2d}'.format(mem.addr_width-1) }}:0] {{ mem.name }}_addr;
@@ -303,6 +306,9 @@ module tb_{{ top_name }}_regs;
                 {%- endif %}
             {%- endif %}
         {%- endfor %}
+        {%- for control in control_inputs %}
+        , .{{ control.name }}({{ control.name }})
+        {%- endfor %}
         {%- for mem in mems -%}
         ,
         // {{ mem.hierarchy }}
@@ -316,8 +322,9 @@ module tb_{{ top_name }}_regs;
         {%- endfor %}
     );
 
-    {%- set merge_fields = fields | selectattr("implements_storage") | selectattr("is_sw_writable") | selectattr("is_hw_writable") | selectattr("is_sw_readable") | list %}
-    {%- if merge_fields %}
+    {%- set effect_fields = fields | selectattr("implements_storage") | selectattr("has_side_effects") | list %}
+    {%- set merge_fields = fields | rejectattr("has_side_effects") | selectattr("implements_storage") | selectattr("is_sw_writable") | selectattr("is_hw_writable") | selectattr("is_sw_readable") | list %}
+    {%- if merge_fields or effect_fields %}
     // axi_write_be allows only one outstanding write. Capture the accepted
     // payload independently of the DUT's internal data and byte-mask logic.
     reg [{{ data_width-1 }}:0] merge_wdata;
@@ -352,10 +359,77 @@ module tb_{{ top_name }}_regs;
     end
     {%- endfor %}
 
+    {%- for field in effect_fields %}
+
+    reg [{{ field.width-1 }}:0] {{ field.name }}_expected;
+    reg {{ field.name }}_ref_written;
+    always @(posedge s_axi_aclk) begin : check_{{ field.name }}_effects
+        reg [{{ field.width-1 }}:0] next_value;
+        reg [{{ field.width-1 }}:0] read_value;
+        reg do_read, do_write;
+        integer bit_idx;
+        read_value = {{ field.name }}_expected;
+        do_read = 0;
+        do_write = 0;
+        if (!s_axi_aresetn) begin
+            next_value = {{ field.width }}'h{{ '{:x}'.format(field.reset) }};
+            {{ field.name }}_ref_written = 0;
+        end else begin
+            next_value = {% if field.singlepulse %}0{% else %}{{ field.name }}_expected{% endif %};
+            {%- if field.is_sw_readable %}
+            do_read = DUT.local_rd_en && (DUT.int_rd_addr[{{ addr_width-1 }}:2] == {{ addr_width-2 }}'h{{ '{:x}'.format(field.aligned_address) }});
+            {%- endif %}
+            {%- if field.is_sw_writable %}
+            do_write = DUT.local_wr_en && (DUT.int_wr_addr[{{ addr_width-1 }}:2] == {{ addr_width-2 }}'h{{ '{:x}'.format(field.aligned_address) }}) && (1'b0{% for byte in range(field.bus_lsb // 8, field.bus_msb // 8 + 1) %} || merge_wstrb[{{ byte }}]{% endfor %}){% if field.write_once %} && !{{ field.name }}_ref_written{% endif %};
+            {%- endif %}
+            {%- for source in (('hw', 'sw') if field.precedence == 'sw' else ('sw', 'hw')) %}
+                {%- if source == 'hw' and field.is_hw_writable %}
+            {% if field.we or field.wel %}if ({% if field.we %}{{ 'DUT.' if field.we_is_field else '' }}{{ field.we }}{% else %}!{{ 'DUT.' if field.wel_is_field else '' }}{{ field.wel }}{% endif %}) {% endif %}begin
+                next_value = {{ field.name }}_in;
+            end
+                {%- elif source == 'sw' %}
+                    {%- if field.onread in ('rclr', 'rset') %}
+            if (do_read) next_value = {{ field.width }}'h{{ '0' if field.onread == 'rclr' else '{:x}'.format(2 ** field.width - 1) }};
+                    {%- endif %}
+                    {%- if field.is_sw_writable %}
+            if (do_write) begin
+                        {%- if field.onwrite in ('wclr', 'wset') %}
+                next_value = {{ field.width }}'h{{ '0' if field.onwrite == 'wclr' else '{:x}'.format(2 ** field.width - 1) }};
+                        {%- else %}
+                for (bit_idx = 0; bit_idx < {{ field.width }}; bit_idx = bit_idx + 1) begin
+                    if (merge_wstrb[({{ field.bus_lsb }} + bit_idx) / 8]) begin
+                            {%- set previous = "1'b0" if field.singlepulse else field.name ~ '_expected[bit_idx]' %}
+                            {%- set data = 'merge_wdata[' ~ field.bus_lsb ~ ' + bit_idx]' %}
+                        next_value[bit_idx] = {% if field.onwrite == 'woset' %}{{ previous }} | {{ data }}{% elif field.onwrite == 'woclr' %}{{ previous }} & ~{{ data }}{% elif field.onwrite == 'wot' %}{{ previous }} ^ {{ data }}{% elif field.onwrite == 'wzs' %}{{ previous }} | ~{{ data }}{% elif field.onwrite == 'wzc' %}{{ previous }} & {{ data }}{% elif field.onwrite == 'wzt' %}{{ previous }} ^ ~{{ data }}{% else %}{{ data }}{% endif %};
+                    end
+                end
+                        {%- endif %}
+            end
+                    {%- endif %}
+                {%- endif %}
+            {%- endfor %}
+            if (do_write) {{ field.name }}_ref_written = 1;
+        end
+        {{ field.name }}_expected = next_value;
+        #1;
+        if (DUT.{{ field.name }}_value !== next_value) begin
+            errors = errors + 1;
+            $display("FAIL: {{ field.hierarchy }} side-effect state mismatch");
+        end
+        if (do_read && DUT.local_rd_data[{{ field.bus_msb }}:{{ field.bus_lsb }}] !== read_value) begin
+            errors = errors + 1;
+            $display("FAIL: {{ field.hierarchy }} read did not return pre-side-effect value");
+        end
+    end
+    {%- endfor %}
 
     // Verify that external memory byte enables mirror AXI WSTRB on writes,
     // remain zero on reads, and suppress physical accesses for WSTRB=0.
     {%- for mem in mems %}
+    {%- if mem.write_once %}
+    reg [{{ mem.mementries-1 }}:0] {{ mem.name }}_ref_written;
+    wire [{{ mem.addr_width-1 }}:0] {{ mem.name }}_ref_index = {{ mem.addr_width }}'((DUT.int_wr_addr - {{ addr_width }}'h{{ '{:x}'.format(mem.address) }}) >> 2);
+    {%- endif %}
     wire {{ mem.name }}_rd_issue_in_range = DUT.int_rd_en &&
         {%- if mem.address != 0 %}
         ({1'b0, DUT.int_rd_addr} >= {{ addr_width + 1 }}'h{{ '{:x}'.format(mem.address) }}) &&
@@ -363,6 +437,9 @@ module tb_{{ top_name }}_regs;
         ({1'b0, DUT.int_rd_addr} < {{ addr_width + 1 }}'h{{ '{:x}'.format(mem.address + mem.size) }});
 
     always @(posedge s_axi_aclk) begin
+        {%- if mem.write_once %}
+        if (!s_axi_aresetn) {{ mem.name }}_ref_written = 0;
+        {%- endif %}
         if (s_axi_aresetn && {{ mem.name }}_range_valid_access &&
             (DUT.int_wr_en || DUT.int_rd_en) &&
             !{{ mem.name }}_en) begin
@@ -393,17 +470,20 @@ module tb_{{ top_name }}_regs;
             {%- endif %}
             ({1'b0, DUT.int_wr_addr} < {{ addr_width + 1 }}'h{{ '{:x}'.format(mem.address + mem.size) }})) begin
             {%- if mem.is_sw_writable %}
-            if (DUT.int_wr_strb == { {{ '{:2.0f}'.format(data_width/8) }}{1'b0} }) begin
+            if ((DUT.int_wr_strb == { {{ '{:2.0f}'.format(data_width/8) }}{1'b0} }){% if mem.write_once %} || {{ mem.name }}_ref_written[{{ mem.name }}_ref_index]{% endif %}) begin
                 if ({{ mem.name }}_we || (|{{ mem.name }}_be) ||
                     ({{ mem.name }}_en{% if mem.is_sw_readable %} && !{{ mem.name }}_rd_issue_in_range{% endif %})) begin
                     errors = errors + 1;
-                    $display("FAIL: {{ mem.hierarchy }} WSTRB=0 issued a physical memory access");
+                    $display("FAIL: {{ mem.hierarchy }} {{ 'ignored write' if mem.write_once else 'WSTRB=0' }} issued a physical memory access");
                 end
             end else if (!{{ mem.name }}_en || !{{ mem.name }}_we ||
                          ({{ mem.name }}_be !== DUT.int_wr_strb)) begin
                 errors = errors + 1;
                 $display("FAIL: {{ mem.hierarchy }} byte enable/write mismatch");
             end
+            {%- if mem.write_once %}
+            if (|DUT.int_wr_strb) {{ mem.name }}_ref_written[{{ mem.name }}_ref_index] = 1;
+            {%- endif %}
             {%- else %}
             if ({{ mem.name }}_we || (|{{ mem.name }}_be) ||
                 ({{ mem.name }}_en{% if mem.is_sw_readable %} && !{{ mem.name }}_rd_issue_in_range{% endif %})) begin
@@ -498,6 +578,29 @@ module tb_{{ top_name }}_regs;
 
         // {{ field.hierarchy }}
         addr = 'h{{ '{:x}'.format(field.bus_address) }};
+            {%- if field.has_side_effects %}
+                {%- if field.is_hw_writable %}
+        {{ field.name }}_in <= {{ field.width }}'($urandom());
+                {%- endif %}
+                {%- if field.is_sw_writable %}
+        axi_write_be(addr, 32'hffffffff, 4'h0, resp);
+        check_resp(addr, resp);
+        axi_write(addr, 32'hffffffff, resp);
+        check_resp(addr, resp);
+        axi_write(addr, 32'h00000000, resp);
+        check_resp(addr, resp);
+                    {%- for wstrb_case in field.wstrb_cases %}
+        axi_write_be(addr, $urandom(), 4'h{{ '{:x}'.format(wstrb_case.be) }}, resp);
+        check_resp(addr, resp);
+                    {%- endfor %}
+                {%- endif %}
+                {%- if field.is_sw_readable %}
+        axi_read(addr, rdata, resp);
+        check_resp(addr, resp);
+        axi_read(addr, rdata, resp);
+        check_resp(addr, resp);
+                {%- endif %}
+            {%- else %}
             {%- if field.is_hw_writable %}
         {{ field.name }}_in <= {{ field.width }}'($urandom());
         @(posedge s_axi_aclk);
@@ -570,6 +673,7 @@ module tb_{{ top_name }}_regs;
                    expected & {{ data_width }}'h{{ '{:x}'.format(field.bus_mask) }});
                 {%- endif %}
             {%- endif %}
+            {%- endif %}
         {%- endfor %}
         // Field software-access permission tests.
         {%- for field in fields %}
@@ -609,6 +713,9 @@ module tb_{{ top_name }}_regs;
             {%- if mem.is_sw_writable or mem.is_sw_readable %}
         addr = {{ addr_width }}'('h{{ '{:x}'.format(mem.address + mem.size - data_width // 8) }});
         wdata = $urandom();
+            {%- if mem.write_once %}
+        {{ mem.name }}_exp[{{ mem.mementries-1 }}] = wdata;
+            {%- endif %}
         {{ mem.name }}_range_valid_access = 1'b1;
                 {%- if mem.is_sw_writable %}
         axi_write(addr, wdata, resp);
@@ -639,7 +746,7 @@ module tb_{{ top_name }}_regs;
         for (i = 0; i < {{ mem.mementries }}; i = i + 1) begin
             addr = {{ addr_width }}'('h{{ '{:x}'.format(mem.address) }} + i * 4);
             wdata = $urandom();
-            {{ mem.name }}_exp[i] = wdata[{{ mem.width-1 }}:0];
+            {% if mem.write_once %}if (i != {{ mem.mementries-1 }}) {% endif %}{{ mem.name }}_exp[i] = wdata[{{ mem.width-1 }}:0];
             axi_write(addr, wdata, resp);
             check_resp(addr, resp);
         end
@@ -647,8 +754,10 @@ module tb_{{ top_name }}_regs;
         addr = {{ addr_width }}'('h{{ '{:x}'.format(mem.address) }});
         wdata = $urandom();
         be = {{ '{:2.0f}'.format(data_width/8) }}'h5;
+                {%- if not mem.write_once %}
         {{ mem.name }}_exp[0] = ({{ mem.name }}_exp[0] & ~{{ mem.width }}'h00ff00ff) |
                                (wdata[{{ mem.width-1 }}:0] & {{ mem.width }}'h00ff00ff);
+                {%- endif %}
         axi_write_be(addr, wdata, be, resp);
         check_resp(addr, resp);
         // WSTRB=0 must not issue a physical memory write, but still responds OK.
