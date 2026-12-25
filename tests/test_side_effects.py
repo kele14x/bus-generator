@@ -465,3 +465,89 @@ def test_generated_effect_checker_rejects_mutation(tmp_path, effect):
     status, output = run_hdl_tb("effects", dut, tb, tmp_path)
     assert status != 0
     assert "side-effect state mismatch" in output
+
+
+@pytest.mark.sim
+@pytest.mark.parametrize("effect", ["rclr", "rset", "rw1", "wot"])
+@pytest.mark.parametrize("layout", ["word", "packed", "msb0"])
+def test_generated_read_checker_rejects_corrupt_axi_data(tmp_path, effect, layout):
+    rdl = tmp_path / "effects.rdl"
+    prop = "" if effect == "rw1" else f"{'onread' if effect in {'rclr', 'rset'} else 'onwrite'}={effect};"
+    access = "rw1" if effect == "rw1" else "rw"
+    if layout == "word":
+        body = f"reg {{ field {{ sw={access}; hw=r; {prop} reset=8'ha6; }} value[7:0]; }} control;"
+    else:
+        bits, peer_bits = ("4:11", "0:3") if layout == "msb0" else ("11:4", "15:12")
+        body = f"""
+            {'msb0;' if layout == 'msb0' else ''}
+            reg {{ regwidth=8; accesswidth=8;
+                field {{ sw=r; hw=r; reset=8'h3c; }} value[7:0];
+            }} neighbor @ 0;
+            reg {{ regwidth=16; accesswidth=16;
+                field {{ sw={access}; hw=r; {prop} reset=8'ha6; }} value[{bits}];
+                field {{ sw=r; hw=r; onread=rset; reset=4'h5; }} peer[{peer_bits}];
+            }} control @ 1;
+        """
+    # Read a different AXI word after the effect word to expose stale pending checks.
+    body += "reg { field { sw=r; hw=r; reset=8'h5a; } value[7:0]; } unrelated @ 4;"
+    rdl.write_text(f"addrmap effects {{ {body} }};")
+    generate_sources(rdl, tmp_path, ("axi4l", "tb_axi4l"))
+    dut, tb = tmp_path / "effects_regs.v", tmp_path / "tb_effects_regs.v"
+    assert_tb_passed(run_hdl_tb("effects", dut, tb, tmp_path))
+    source, count = re.subn(
+        r"(assign s_axi_rdata\s*=)[^;]+;", r"\g<1> 32'hbadc0ffe;", dut.read_text()
+    )
+    assert count == 1
+    dut.write_text(source)
+    status, output = run_hdl_tb("effects", dut, tb, tmp_path)
+    assert status != 0 and "TEST FAILED" in output, output
+    assert "control.value AXI read response mismatch" in output, output
+    assert "side-effect state mismatch" not in output, output
+    assert "read did not return pre-side-effect value" not in output, output
+
+
+@pytest.mark.sim
+def test_generated_read_checker_samples_response_acceptance(tmp_path):
+    rdl = tmp_path / "effects.rdl"
+    rdl.write_text("""addrmap effects {
+        reg { field { sw=rw; hw=r; onread=rclr; reset=8'ha6; } value[7:0]; } control;
+    };""")
+    generate_sources(rdl, tmp_path, ("axi4l", "tb_axi4l"))
+    dut, tb = tmp_path / "effects_regs.v", tmp_path / "tb_effects_regs.v"
+    assert_tb_passed(run_hdl_tb("effects", dut, tb, tmp_path))
+    source, count = re.subn(
+        r"(assign s_axi_rdata\s*=)([^;]+);",
+        r"\g<1> s_axi_rready ? 32'hbadc0ffe : (\g<2>);",
+        dut.read_text(),
+    )
+    assert count == 1
+    dut.write_text(source)
+    status, output = run_hdl_tb("effects", dut, tb, tmp_path)
+    assert status != 0 and "control.value AXI read response mismatch" in output, output
+
+
+@pytest.mark.sim
+def test_generated_read_checker_reset_discards_pending_response(tmp_path):
+    rdl = tmp_path / "effects.rdl"
+    rdl.write_text("""addrmap effects {
+        reg { field { sw=rw; hw=r; onread=rclr; reset=8'ha6; } value[7:0]; } control;
+    };""")
+    generate_sources(rdl, tmp_path, ("axi4l", "tb_axi4l"))
+    dut, tb = tmp_path / "effects_regs.v", tmp_path / "tb_effects_regs.v"
+    marker = "        // Write / read test"
+    source = tb.read_text()
+    assert source.count(marker) == 1
+    tb.write_text(source.replace(marker, f"""
+        @(negedge s_axi_aclk);
+        s_axi_araddr = 0; s_axi_arvalid = 1;
+        @(posedge s_axi_aclk); while (!s_axi_arready) @(posedge s_axi_aclk);
+        @(negedge s_axi_aclk); s_axi_arvalid = 0;
+        wait (control_value_read_pending);
+        @(negedge s_axi_aclk);
+        reset();
+        if (control_value_read_pending !== 0) begin
+            errors = errors + 1;
+            $display("FAIL: reset retained pending AXI read expectation");
+        end
+{marker}"""))
+    assert_tb_passed(run_hdl_tb("effects", dut, tb, tmp_path))

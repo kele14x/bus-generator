@@ -58,6 +58,10 @@ module tb_{{ top_name }}_regs;
     wire        {{ mem.name }}_valid;
     reg         {{ mem.name }}_range_valid_access;
     reg         {{ mem.name }}_range_invalid_access;
+    reg [{{ '{:2d}'.format(mem.width-1) }}:0] {{ mem.name}}_exp [0:{{ mem.mementries - 1 }}];
+    {%- if mem.write_once %}
+    reg [{{ mem.mementries-1 }}:0] {{ mem.name }}_exp_written;
+    {%- endif %}
     {%- endfor %}
 
     integer errors;
@@ -113,6 +117,9 @@ module tb_{{ top_name }}_regs;
                      input  reg [{{ '{:2d}'.format(data_width-1) }}:0] data,
                      input  reg [{{ '{:2.0f}'.format(data_width/8-1) }}:0] be,
                      output reg [ 1:0] resp);
+        {%- if mems | selectattr("write_once") | list %}
+        integer expected_index, expected_byte;
+        {%- endif %}
         begin
             fork
                 begin
@@ -149,6 +156,23 @@ module tb_{{ top_name }}_regs;
                     s_axi_bready <= 0;
                 end
             join
+            {%- for mem in mems %}
+                {%- if mem.write_once and mem.is_sw_writable %}
+            // Include neighboring boundary probes using only the requested write.
+            if ((|be) && {1'b0, addr} < {{ addr_width+1 }}'h{{ '{:x}'.format(mem.address + mem.size) }}{% if mem.address > 0 %} &&
+                addr >= {{ addr_width }}'h{{ '{:x}'.format(mem.address) }}{% endif %}) begin
+                expected_index = (addr - {{ addr_width }}'h{{ '{:x}'.format(mem.address) }}) >> {{ addr_width_lsb }};
+                if (!{{ mem.name }}_exp_written[expected_index]) begin
+                    for (expected_byte = 0; expected_byte < {{ mem.width // 8 }}; expected_byte = expected_byte + 1) begin
+                        if (be[expected_byte]) begin
+                            {{ mem.name }}_exp[expected_index][expected_byte*8 +: 8] = data[expected_byte*8 +: 8];
+                        end
+                    end
+                    {{ mem.name }}_exp_written[expected_index] = 1'b1;
+                end
+            end
+                {%- endif %}
+            {%- endfor %}
             $display("Write: addr = %x, data = %x, be = %x, resp = %x", addr, data, be, resp);
         end
     endtask
@@ -363,6 +387,10 @@ module tb_{{ top_name }}_regs;
 
     reg [{{ field.width-1 }}:0] {{ field.name }}_expected;
     reg {{ field.name }}_ref_written;
+    {%- if field.is_sw_readable %}
+    reg [{{ field.width-1 }}:0] {{ field.name }}_read_expected;
+    reg {{ field.name }}_read_pending;
+    {%- endif %}
     always @(posedge s_axi_aclk) begin : check_{{ field.name }}_effects
         reg [{{ field.width-1 }}:0] next_value;
         reg [{{ field.width-1 }}:0] read_value;
@@ -374,10 +402,27 @@ module tb_{{ top_name }}_regs;
         if (!s_axi_aresetn) begin
             next_value = {{ field.width }}'h{{ '{:x}'.format(field.reset) }};
             {{ field.name }}_ref_written = 0;
+            {%- if field.is_sw_readable %}
+            {{ field.name }}_read_expected = 0;
+            {{ field.name }}_read_pending = 0;
+            {%- endif %}
         end else begin
             next_value = {% if field.singlepulse %}0{% else %}{{ field.name }}_expected{% endif %};
             {%- if field.is_sw_readable %}
+            // Compare the single pending read before the response FIFO's NBA update.
+            if ({{ field.name }}_read_pending && s_axi_rvalid && s_axi_rready) begin
+                if (s_axi_rdata[{{ field.bus_msb }}:{{ field.bus_lsb }}] !== {{ field.name }}_read_expected) begin
+                    errors = errors + 1;
+                    $display("FAIL: {{ field.hierarchy }} AXI read response mismatch got = %x exp = %x",
+                             s_axi_rdata[{{ field.bus_msb }}:{{ field.bus_lsb }}], {{ field.name }}_read_expected);
+                end
+                {{ field.name }}_read_pending = 0;
+            end
             do_read = DUT.local_rd_en && (DUT.int_rd_addr[{{ addr_width-1 }}:2] == {{ addr_width-2 }}'h{{ '{:x}'.format(field.aligned_address) }});
+            if (do_read) begin
+                {{ field.name }}_read_expected = read_value;
+                {{ field.name }}_read_pending = 1;
+            end
             {%- endif %}
             {%- if field.is_sw_writable %}
             do_write = DUT.local_wr_en && (DUT.int_wr_addr[{{ addr_width-1 }}:2] == {{ addr_width-2 }}'h{{ '{:x}'.format(field.aligned_address) }}) && (1'b0{% for byte in range(field.bus_lsb // 8, field.bus_msb // 8 + 1) %} || merge_wstrb[{{ byte }}]{% endfor %}){% if field.write_once %} && !{{ field.name }}_ref_written{% endif %};
@@ -441,7 +486,7 @@ module tb_{{ top_name }}_regs;
         if (!s_axi_aresetn) {{ mem.name }}_ref_written = 0;
         {%- endif %}
         if (s_axi_aresetn && {{ mem.name }}_range_valid_access &&
-            (DUT.int_wr_en || DUT.int_rd_en) &&
+            ((DUT.int_wr_en{% if mem.write_once %} && !{{ mem.name }}_ref_written[{{ mem.name }}_ref_index]{% endif %}) || DUT.int_rd_en) &&
             !{{ mem.name }}_en) begin
             errors = errors + 1;
             $display("FAIL: {{ mem.hierarchy }} final valid address did not assert external memory enable");
@@ -504,7 +549,6 @@ module tb_{{ top_name }}_regs;
     // {{ mem.hierarchy }}
 
     reg [{{ '{:2d}'.format(mem.width-1) }}:0] {{ mem.name}}_mem [0:{{ mem.mementries - 1 }}];
-    reg [{{ '{:2d}'.format(mem.width-1) }}:0] {{ mem.name}}_exp [0:{{ mem.mementries - 1 }}];
     reg [{{ '{:2d}'.format(mem.width-1) }}:0] {{ mem.name}}_response_data_pipe [0:MEMORY_READ_LATENCY-1];
     reg [MEMORY_READ_LATENCY-1:0] {{ mem.name}}_response_valid_pipe;
     integer {{ mem.name}}_response_idx;
@@ -516,6 +560,9 @@ module tb_{{ top_name }}_regs;
 
     always @(posedge s_axi_aclk) begin
         if (s_axi_aresetn == 1'b0) begin
+            {%- if mem.write_once %}
+            {{ mem.name }}_exp_written <= 0;
+            {%- endif %}
             {{ mem.name}}_response_valid_pipe <= 0;
             for ({{ mem.name}}_response_idx = 0; {{ mem.name}}_response_idx < MEMORY_READ_LATENCY; {{ mem.name}}_response_idx = {{ mem.name}}_response_idx + 1) begin
                 {{ mem.name}}_response_data_pipe[{{ mem.name}}_response_idx] <= 0;
@@ -704,18 +751,27 @@ module tb_{{ top_name }}_regs;
         check_data(addr, rdata, {{ data_width }}'h0);
             {%- endif %}
         {%- endfor %}
+        {%- for control in control_inputs %}
+
+        // Drive controls away from edges to keep hardware updates deterministic.
+            {%- for level in (0, 1, 0) %}
+        @(negedge s_axi_aclk);
+        {{ control.name }} = 1'b{{ level }};
+                {%- for field in effect_fields %}
+                    {%- if field.is_hw_writable and (field.we == control.name or field.wel == control.name) %}
+        {{ field.name }}_in = ~{{ field.name }}_expected;
+                    {%- endif %}
+                {%- endfor %}
+        repeat (3) @(posedge s_axi_aclk);
+            {%- endfor %}
+        {%- endfor %}
         {%- for mem in mems %}
 
         // {{ mem.hierarchy }}
-        // The final valid word must select the external memory. The next two
-        // words must not select this memory; their responses depend on any
-        // neighboring mappings and the requested access direction.
+        // Boundary probes may have already locked this write-once entry.
             {%- if mem.is_sw_writable or mem.is_sw_readable %}
         addr = {{ addr_width }}'('h{{ '{:x}'.format(mem.address + mem.size - data_width // 8) }});
         wdata = $urandom();
-            {%- if mem.write_once %}
-        {{ mem.name }}_exp[{{ mem.mementries-1 }}] = wdata;
-            {%- endif %}
         {{ mem.name }}_range_valid_access = 1'b1;
                 {%- if mem.is_sw_writable %}
         axi_write(addr, wdata, resp);
@@ -746,7 +802,9 @@ module tb_{{ top_name }}_regs;
         for (i = 0; i < {{ mem.mementries }}; i = i + 1) begin
             addr = {{ addr_width }}'('h{{ '{:x}'.format(mem.address) }} + i * 4);
             wdata = $urandom();
-            {% if mem.write_once %}if (i != {{ mem.mementries-1 }}) {% endif %}{{ mem.name }}_exp[i] = wdata[{{ mem.width-1 }}:0];
+                {%- if not mem.write_once %}
+            {{ mem.name }}_exp[i] = wdata[{{ mem.width-1 }}:0];
+                {%- endif %}
             axi_write(addr, wdata, resp);
             check_resp(addr, resp);
         end

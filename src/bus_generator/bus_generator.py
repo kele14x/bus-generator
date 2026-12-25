@@ -263,7 +263,11 @@ class FieldsGatheringListener(GeneralListener):
             self.control_inputs[name] = {"name": name}
             return name
         if isinstance(value, (FieldNode, SignalNode)):
-            name = re.sub(r"\[(\d+)\]", r"_\1", value.get_rel_path(self._root_addrmap))
+            path = value.get_rel_path(self._root_addrmap)
+            if path.startswith("^"):
+                # External references use their absolute scope, not upward markers.
+                path = value.get_path()
+            name = re.sub(r"\[(\d+)\]", r"_\1", path)
             name = name.replace(".", "_")
             if isinstance(value, SignalNode):
                 self.control_inputs[name] = {"name": name}

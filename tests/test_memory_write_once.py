@@ -1,4 +1,5 @@
 import pytest
+from sim_support import assert_tb_passed, generate_sources, run_hdl_tb
 from test_narrow_registers import _directed
 
 pytestmark = pytest.mark.sim
@@ -190,3 +191,70 @@ def test_memory_write_once(tmp_path, access, entries, latency, constant_valid):
         steps,
         helpers=helpers,
     )
+
+
+def _generate_adjacent_memories(tmp_path, access, first_entries, second_entries):
+    top = "adjacent"
+    rdl = tmp_path / f"{top}.rdl"
+    rdl.write_text(f"""addrmap {top} {{
+        external mem {{ memwidth=32; mementries={first_entries}; sw={access}; }} first @ 0;
+        external mem {{ memwidth=32; mementries={second_entries}; sw={access}; }} second @ {first_entries * 4};
+    }};""")
+    generate_sources(rdl, tmp_path, ("axi4l", "tb_axi4l"))
+    return top, tmp_path / f"{top}_regs.v", tmp_path / f"tb_{top}_regs.v"
+
+
+@pytest.mark.parametrize("access", ["rw1", "w1"])
+@pytest.mark.parametrize(
+    "first_entries,second_entries", [(1, 1), (4, 1), (4, 4), (3, 1), (3, 3), (1, 3)]
+)
+@pytest.mark.parametrize("remove_gating", [False, True])
+def test_generated_adjacent_memory_write_once(
+    tmp_path, access, first_entries, second_entries, remove_gating
+):
+    top, dut, tb = _generate_adjacent_memories(
+        tmp_path, access, first_entries, second_entries
+    )
+    if remove_gating:
+        source = dut.read_text()
+        gating = " && !second_written[second_wr_index]"
+        assert source.count(gating) == 1
+        dut.write_text(source.replace(gating, ""))
+    result = run_hdl_tb(top, dut, tb, tmp_path)
+    if not remove_gating:
+        assert_tb_passed(result)
+    else:
+        status, output = result
+        assert status != 0 and "TEST FAILED" in output, output
+        assert "second ignored write issued a physical memory access" in output, output
+        assert "TEST PASSED" not in output, output
+        if access == "rw1":
+            assert "data got =" in output, output
+
+
+@pytest.mark.parametrize("access", ["rw1", "w1"])
+@pytest.mark.parametrize("be,expected", [(1, 0x102030DD), (5, 0x10BB30DD), (8, 0xAA203040)])
+def test_generated_memory_write_once_requested_byte_strobes(tmp_path, access, be, expected):
+    top, dut, tb = _generate_adjacent_memories(tmp_path, access, 4, 4)
+    source = tb.read_text()
+    marker = "        // Write / read test"
+    assert source.count(marker) == 1
+    # Initialize model and reference separately; no DUT data feeds expectations.
+    source = source.replace(
+        marker,
+        f"""
+        for (i = 0; i < 4; i = i + 1) begin
+            second_mem[i] = 32'h10203040;
+            second_exp[i] = 32'h10203040;
+        end
+        axi_write_be(16, 32'hffffffff, 4'h0, resp);
+        check_resp(16, resp);
+        axi_write_be(16, 32'haabbccdd, 4'h{be:x}, resp);
+        check_resp(16, resp);
+        axi_write_be(16, 32'hffffffff, 4'hf, resp);
+        check_resp(16, resp);
+        check_data(16, second_exp[0], 32'h{expected:08x});
+{marker}""",
+    )
+    tb.write_text(source)
+    assert_tb_passed(run_hdl_tb(top, dut, tb, tmp_path))
